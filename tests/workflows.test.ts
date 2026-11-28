@@ -1,5 +1,6 @@
 import "dotenv/config";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+vi.mock("server-only", () => ({}));
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createPrisma } from "../src/lib/db";
 import { hashToken } from "../src/lib/domain/tokens";
 import { saveCheckIn } from "../src/lib/services/checkins";
@@ -33,6 +34,7 @@ async function fixture() {
   const orgB = await prisma.organization.create({
     data: { name: "Test Org B", slug: `test-b-${Date.now()}`, timezone: "America/Chicago" },
   });
+  await prisma.subscription.createMany({ data: [orgA, orgB].map(org => ({ organizationId: org.id, plan: "basic", status: "trialing", trialStartedAt: new Date(), trialEndsAt: new Date(Date.now() + 14 * 86400000) })) });
   const user = await prisma.user.create({
     data: {
       email: `rep-${Date.now()}@example-health.test`,
@@ -230,6 +232,7 @@ describe("workflow persistence", () => {
         render: renderReminderEmail,
         send: async (email) => {
           sent.push(email.idempotencyKey);
+          return {status:"sent"};
         },
       });
     await run();
@@ -310,6 +313,7 @@ describe("workflow persistence", () => {
         render: renderReminderEmail,
         send: async (email) => {
           sent.push(email.idempotencyKey);
+          return {status:"sent"};
         },
       });
     await Promise.all([run(), run()]);
@@ -477,9 +481,9 @@ describe("workflow persistence", () => {
   it("requires a separate catering approval and keeps the receipt", async () => {
     const { orgA, orgB, user, accountA } = await fixture();
     const reviewerRole = await prisma.role.upsert({
-      where: { key: "COMPLIANCE_ADMIN" },
+      where: { key: "ORG_ADMIN" },
       update: {},
-      create: { key: "COMPLIANCE_ADMIN", name: "Compliance", description: "Reviews catering", scope: "organization" },
+      create: { key: "ORG_ADMIN", name: "Compliance", description: "Reviews catering", scope: "organization" },
     });
     const reviewer = await prisma.user.create({
       data: { email: `compliance-${Date.now()}@example-health.test`, name: "Test Compliance", passwordHash: "not-used" },
@@ -552,7 +556,7 @@ describe("workflow persistence", () => {
     const selfApproval = await decideCateringApproval(prisma, {
       organizationId: orgA.id,
       reviewerId: user.id,
-      reviewerRole: "COMPLIANCE_ADMIN",
+      reviewerRole: "ORG_ADMIN",
       bookingId: requested.bookingId,
       approve: true,
       note: "I am the rep",
@@ -561,7 +565,7 @@ describe("workflow persistence", () => {
     const otherOrg = await decideCateringApproval(prisma, {
       organizationId: orgB.id,
       reviewerId: reviewer.id,
-      reviewerRole: "COMPLIANCE_ADMIN",
+      reviewerRole: "ORG_ADMIN",
       bookingId: requested.bookingId,
       approve: true,
       note: "Wrong organization",
@@ -570,7 +574,7 @@ describe("workflow persistence", () => {
     const approved = await decideCateringApproval(prisma, {
       organizationId: orgA.id,
       reviewerId: reviewer.id,
-      reviewerRole: "COMPLIANCE_ADMIN",
+      reviewerRole: "ORG_ADMIN",
       bookingId: requested.bookingId,
       approve: true,
       note: "Educational lunch within the internal cap.",
@@ -714,4 +718,17 @@ describe("workflow persistence", () => {
     expect(after.ok).toBe(true);
     if (after.ok) expect(after.brief.referralCount).toBe(3);
   });
+  it("does not mark an undelivered reminder sent and suppresses canceled bookings",async()=>{
+    const {orgA,user,accountA}=await fixture();
+    const booking=await prisma.lunchBooking.create({data:{organizationId:orgA.id,accountId:accountA.id,representativeId:user.id,slotStartsAt:new Date("2026-10-16T17:00:00Z"),slotEndsAt:new Date("2026-10-16T18:00:00Z"),status:"SCHEDULED",purpose:"Delivery check",expectedAttendees:3,timezone:"America/Chicago"}});
+    const reminder=await prisma.lunchReminder.create({data:{organizationId:orgA.id,bookingId:booking.id,kind:"SEVEN_DAY",scheduledFor:new Date("2026-10-01T17:00:00Z"),status:"SCHEDULED",idempotencyKey:"delivery-proof:"+booking.id}});
+    let calls=0;const deps={appUrl:"http://127.0.0.1:43123",render:renderReminderEmail,send:async()=>{calls++;return {status:"logged_demo"};}};
+    await processDueReminders(prisma,now,deps);
+    expect((await prisma.lunchReminder.findUniqueOrThrow({where:{id:reminder.id}})).status).toBe("SCHEDULED");
+    expect(calls).toBe(1);
+    await prisma.lunchBooking.update({where:{id:booking.id},data:{status:"CANCELED"}});
+    await processDueReminders(prisma,now,deps);
+    expect(calls).toBe(1);expect((await prisma.lunchReminder.findUniqueOrThrow({where:{id:reminder.id}})).status).toBe("SKIPPED");
+  });
+
 });

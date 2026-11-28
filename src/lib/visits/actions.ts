@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "../auth";
+import { getBusinessUser } from "../business-access";
 import { prisma } from "../db";
 import { prepareVisitBrief, recordReferralSyncAttempt, saveMonthlyTheme } from "../services/visit-intelligence";
 
@@ -31,7 +32,8 @@ export async function regenerateBriefAction(formData: FormData) {
 }
 
 export async function syncReferralAction(formData: FormData) {
-  const user = await getCurrentUser();
+  const user = await getBusinessUser();
+  if (user.roleKey !== "ORG_ADMIN") throw Error("Organization administrator required.");
   const accountId = String(formData.get("accountId") || "");
   const provider = String(formData.get("provider") || "salesforce");
   const result = await recordReferralSyncAttempt(prisma, {
@@ -45,7 +47,7 @@ export async function syncReferralAction(formData: FormData) {
 }
 
 export async function saveThemeAction(formData: FormData) {
-  const user = await getCurrentUser();
+  const user = await getBusinessUser();
   const status = String(formData.get("status") || "DRAFT");
   const result = await saveMonthlyTheme(prisma, {
     organizationId: user.organizationId,
@@ -70,14 +72,16 @@ export async function saveThemeAction(formData: FormData) {
 }
 
 export async function saveCrmMatchAction(formData: FormData) {
-  const user = await getCurrentUser();
-  if (user.roleKey !== "ORG_ADMIN" && user.roleKey !== "COMPLIANCE_ADMIN") {
+  const user = await getBusinessUser();
+  if (user.roleKey !== "ORG_ADMIN") {
     redirect("/admin?notice=You%20cannot%20change%20CRM%20mappings.");
   }
   const accountId = String(formData.get("accountId") || "") || null;
   const connectionId = String(formData.get("connectionId") || "");
   const externalOrganizationId = String(formData.get("externalOrganizationId") || "").trim();
   const status = String(formData.get("status") || "ambiguous");
+  if (!["ambiguous","rejected","approved"].includes(status) || externalOrganizationId.length > 250 || (status === "approved" && !accountId)) redirect("/admin?notice=Invalid%20mapping.");
+  if (status === "approved") redirect("/admin?notice=Manual%20approval%20is%20disabled%20until%20existing%20practice%20verification%20is%20implemented.%20Use%20reviewed%20CRM%20imports.");
   const connection = await prisma.externalCRMConnection.findFirst({
     where: { id: connectionId, organizationId: user.organizationId },
   });

@@ -48,6 +48,8 @@ export async function deliverEmail(email: OutboundEmail) {
           subject: email.subject,
           html: email.html,
           text: email.text,
+          ...(email.replyTo ? { reply_to: email.replyTo } : {}),
+          ...(email.attachments?.length ? { attachments: email.attachments } : {}),
         }),
         signal: AbortSignal.timeout(10000),
       });
@@ -77,7 +79,7 @@ export async function deliverEmail(email: OutboundEmail) {
       status,
       providerMessageId,
       error,
-      sentAt: new Date(),
+      sentAt: status === "sent" ? new Date() : null,
       htmlBody: "",
       textBody: "",
       toAddress: email.to,
@@ -135,7 +137,13 @@ async function claimDelivery(email: OutboundEmail, existingId?: string) {
     }
   }
   const claimed = await prisma.notificationDelivery.updateMany({
-    where: { id: existingId, status: { in: ["failed", "logged_demo", "sending"] } },
+    where: {
+      id: existingId,
+      OR: [
+        { status: { in: ["failed", "logged_demo"] } },
+        { status: "sending", updatedAt: { lt: new Date(Date.now() - STALE_SEND_MS) } },
+      ],
+    },
     data: { status: "sending", error: null },
   });
   return claimed.count === 1 ? existingId : null;

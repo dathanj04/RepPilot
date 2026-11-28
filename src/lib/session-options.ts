@@ -6,6 +6,8 @@ export type SessionData = {
   organizationId: string;
   roleKey: string;
   credentialVersion: string;
+  sessionVersion?: number;
+  mfaVerifiedAt?: number;
 };
 
 export function sessionPassword() {

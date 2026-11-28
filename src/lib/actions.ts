@@ -1,4 +1,7 @@
 "use server";
+import { sendLunchConfirmation } from "./email/lunch-confirmation";
+import { deliverInvitationEmail } from "./email/invitation-delivery";
+import { workspaceAccess } from "./workspace-access";
 
 import { hash, compare } from "bcryptjs";
 import { revalidatePath } from "next/cache";
@@ -7,6 +10,7 @@ import { fromZonedTime } from "date-fns-tz";
 import { prisma } from "./db";
 import { clearPreviewSession, getSession } from "./session";
 import { getCurrentUser } from "./auth";
+import {getBusinessUser} from "./business-access";
 import { canManageOrg, canReviewCompliance, appUrl, accountEditScope, taskEditScope } from "./permissions";
 import { saveCheckIn, updateCheckIn } from "./services/checkins";
 import { createInvitation } from "./services/lunches";
@@ -14,16 +18,18 @@ import { decideCateringApproval, recordCateringHandoff, recordCateringOrder, req
 import { receiptFileAllowed } from "./domain/catering";
 import { extractCheckIn } from "./ai/gemini";
 import { buildAccountBrief, draftFollowUpEmail } from "./domain/briefing";
-import { deliverEmail } from "./email/send";
+import { parseVisitFrequency, effectiveVisitFrequency } from "./domain/visit-frequency";
+import { recommendVisitNextAction } from "./domain/visit-next-action";
+import { hasBusinessCompliance } from "./compliance-access";
 import { renderInvitationEmail } from "./email/templates";
 import { consumeSharedRateLimit } from "./domain/rate-limit-store";
 import { credentialVersion } from "./session-options";
 import { recommendStops } from "./domain/routing";
 import { isProfileTimezone } from "./domain/accounts";
 import { findDuplicateAccount } from "./services/accounts";
-import { parseOrgSettings, type OrgSettings } from "./org-settings";
+import { parseOrgSettings, orgSettingsSchema, type OrgSettings } from "./org-settings";
 import { safeWebsiteUrl } from "./domain/urls";
-import { geocodeAddress } from "./maps/google";
+import { geocodeAddress } from "./maps/service";
 
 const ROLES = [
   ["REP", "Representative", "Field representative", "organization"],
@@ -61,10 +67,10 @@ export async function loginAction(formData: FormData) {
     where: { email },
     include: { memberships: { include: { role: true } } },
   });
-  if (!user || !(await compare(password, user.passwordHash))) {
+  if (!user || user.disabledAt || !(await compare(password, user.passwordHash))) {
     return { error: "Email or password is incorrect." };
   }
-  const membership = user.memberships[0];
+  const membership = user.memberships.find(m=>m.role.key==="PLATFORM_ADMIN")??user.memberships[0];
   if (!membership) return { error: "This account is not in an organization." };
   const session = await getSession();
   const version = credentialVersion(user.passwordHash);
@@ -72,6 +78,8 @@ export async function loginAction(formData: FormData) {
   session.organizationId = membership.organizationId;
   session.roleKey = membership.role.key;
   session.credentialVersion = version;
+  session.sessionVersion = user.sessionVersion;
+  session.mfaVerifiedAt = undefined;
   await session.save();
   await clearPreviewSession();
   redirect(membership.role.key === "PLATFORM_ADMIN" ? "/platform" : "/today");
@@ -116,6 +124,9 @@ export async function saveAccountAction(formData: FormData) {
   if (id && !(await prisma.account.findFirst({ where: { id, ...accountEditScope(user) } }))) {
     redirect("/accounts?notice=You cannot edit this practice.");
   }
+  let visitFrequencyDays: number | null | undefined;
+  try { visitFrequencyDays = parseVisitFrequency(formData.get("visitFrequencyDays")); }
+  catch { redirect((id ? `/accounts/${id}/edit` : "/accounts/new") + "?notice=Enter%20a%20whole%20number%20of%20days%20from%201%20to%20365."); }
   const websiteInput = String(formData.get("website") || "").trim();
   const website = safeWebsiteUrl(websiteInput);
   if (websiteInput && !website) redirect("/accounts?notice=Use an absolute http or https website URL.");
@@ -133,6 +144,7 @@ export async function saveAccountAction(formData: FormData) {
     officeHours: String(formData.get("officeHours") || "").trim() || null,
     generalNotes: String(formData.get("generalNotes") || "").trim() || null,
     providerCount: Number(formData.get("providerCount") || 1),
+    ...(visitFrequencyDays !== undefined ? { visitFrequencyDays } : {}),
     latitude: formData.get("latitude") ? Number(formData.get("latitude")) : null,
     longitude: formData.get("longitude") ? Number(formData.get("longitude")) : null,
   };
@@ -165,7 +177,7 @@ export async function saveAccountAction(formData: FormData) {
       geocodeStatus = "ok";
     } else if (geocoded.status === "not_found") {
       geocodeStatus = "not_found";
-      geocodeNotice = "Saved without map coordinates. Google Geocoding had no rooftop match for that address.";
+      geocodeNotice = "Saved without map coordinates. The geocoder had no precise address match for that address.";
     } else if (geocoded.status === "error") {
       geocodeStatus = "error";
       geocodeNotice = "Saved without map coordinates. Geocoding did not return a location.";
@@ -465,11 +477,20 @@ export async function accountBriefAction(accountId: string) {
     where: { id: accountId, organizationId: user.organizationId },
     include: {
       interactions: { orderBy: { occurredAt: "desc" }, take: 1, include: { participants: true } },
-      tasks: { where: { status: "OPEN" }, orderBy: { dueDate: "asc" }, take: 3 },
+      tasks: { where: { status: "OPEN" }, orderBy: { dueDate: "asc" }, take: 10 },
+      lunches: { where: { status: { in: ["SCHEDULED", "CONFIRMED"] }, slotStartsAt: { gt: new Date() } }, orderBy: { slotStartsAt: "asc" }, take: 1 },
     },
   });
   if (!account) return { error: "That office was not found." };
   const last = account.interactions[0];
+  const org = await prisma.organization.findUniqueOrThrow({ where: { id: user.organizationId } });
+  const recommendation = recommendVisitNextAction({
+    staleDays: effectiveVisitFrequency(account.visitFrequencyDays, parseOrgSettings(org.settings).staleBriefingDays),
+    now: new Date(),
+    lastVisitAt: last?.occurredAt ?? account.lastVisitAt,
+    tasks: account.tasks.map(task => ({ title: task.title, dueDate: task.dueDate })),
+    upcomingLunch: account.lunches[0] ? { startsAt: account.lunches[0].slotStartsAt, status: account.lunches[0].status } : null,
+  });
   const brief = buildAccountBrief({
     lastVisit: last
       ? {
@@ -484,7 +505,9 @@ export async function accountBriefAction(accountId: string) {
   });
   return {
     text: brief.text,
+    recommendation,
     sources: [
+      recommendation.evidence.includes("upcoming_lunch") ? { label: "Upcoming lunch", href: `/accounts/${account.id}?tab=lunches` } : null,
       last ? { label: "Last check-in", href: `/accounts/${account.id}?tab=history` } : null,
       account.tasks.length ? { label: "Open tasks", href: `/accounts/${account.id}?tab=history` } : null,
     ].filter((item): item is { label: string; href: string } => Boolean(item)),
@@ -528,8 +551,15 @@ export async function toggleTaskAction(formData: FormData) {
 }
 
 export async function createInvitationAction(formData: FormData) {
-  const user = await getCurrentUser();
+  const user = await getBusinessUser();
   const accountId = String(formData.get("accountId") || "");
+  // Apply the same assignment rule as editing an account or saving a route.
+  // A rep must not create an invitation for another rep\'s practice.
+  const authorizedAccount = await prisma.account.findFirst({
+    where: { id: accountId, ...accountEditScope(user) },
+    select: { id: true },
+  });
+  if (!authorizedAccount) return { ok: false as const, error: "This office is not assigned to you or is unavailable." };
   const dates = formData.getAll("slotDate").map(String);
   const times = formData.getAll("slotTime").map(String);
   const slots = dates
@@ -565,7 +595,7 @@ export async function createInvitationAction(formData: FormData) {
     purpose: String(formData.get("purpose") || ""),
     url,
   });
-  const delivery = await deliverEmail({
+  const delivery = await deliverInvitationEmail({
     organizationId: user.organizationId,
     to: String(formData.get("recipientEmail") || "") || account.email,
     subject: message.subject,
@@ -607,7 +637,7 @@ async function receiptFileFromForm(value: FormDataEntryValue | null) {
 }
 
 export async function handoffAction(formData: FormData) {
-  const user = await getCurrentUser();
+  const user = await getBusinessUser();
   const bookingId = String(formData.get("bookingId") || "");
   const vendor = String(formData.get("vendor") || "");
   const result = await recordCateringHandoff(prisma, {
@@ -622,7 +652,7 @@ export async function handoffAction(formData: FormData) {
 }
 
 export async function recordOrderAction(formData: FormData) {
-  const user = await getCurrentUser();
+  const user = await getBusinessUser();
   const bookingId = String(formData.get("bookingId") || "");
   const groupOrderInput = String(formData.get("groupOrderUrl") || "").trim();
   const groupOrderUrl = safeWebsiteUrl(groupOrderInput);
@@ -674,7 +704,7 @@ export async function recordOrderAction(formData: FormData) {
 }
 
 export async function requestCateringAction(formData: FormData) {
-  const user = await getCurrentUser();
+  const user = await getBusinessUser();
   const bookingId = String(formData.get("bookingId") || "");
   const estimated = centsOrNull(formData.get("estimate"));
   if (Number.isNaN(estimated)) {
@@ -695,8 +725,11 @@ export async function requestCateringAction(formData: FormData) {
 }
 
 export async function decideCateringAction(formData: FormData) {
-  const user = await getCurrentUser();
+  const user = await getBusinessUser();
+  if (!(await hasBusinessCompliance(user))) redirect("/billing?error=Upgrade%20to%20Business%20to%20use%20compliance%20review.");
+  if (!canReviewCompliance(user.roleKey)) redirect("/compliance?notice=Only%20the%20account%20administrator%20can%20review%20compliance.");
   const bookingId = String(formData.get("bookingId") || "");
+  if (formData.get("decision") === "approve" && !(await prisma.mealPolicy.findFirst({ where: { organizationId: user.organizationId, active: true }, select: { id: true } }))) redirect("/compliance?notice=Configure%20your%20company%20meal%20policy%20before%20approving%20catering.");
   const result = await decideCateringApproval(prisma, {
     organizationId: user.organizationId,
     reviewerId: user.id,
@@ -707,11 +740,12 @@ export async function decideCateringAction(formData: FormData) {
   });
   revalidatePath("/manager");
   revalidatePath(`/lunches/${bookingId}`);
-  redirect(`/manager?notice=${encodeURIComponent(result.ok ? "Catering decision saved. Opening a provider site still does not place the order." : result.error)}`);
+  redirect(`/compliance?notice=${encodeURIComponent(result.ok ? "Catering decision saved. Opening a provider site still does not place the order." : result.error)}`);
 }
 
 export async function exceptionAction(formData: FormData) {
-  const user = await getCurrentUser();
+  const user = await getBusinessUser();
+  if (!(await hasBusinessCompliance(user))) redirect("/billing?error=Upgrade%20to%20Business%20to%20use%20compliance%20review.");
   const bookingId = String(formData.get("bookingId") || "");
   const result = await requestPolicyException(prisma, {
     organizationId: user.organizationId,
@@ -726,8 +760,9 @@ export async function exceptionAction(formData: FormData) {
 }
 
 export async function reviewExceptionAction(formData: FormData) {
-  const user = await getCurrentUser();
-  if (!canReviewCompliance(user.roleKey)) redirect("/manager?notice=You cannot review policy exceptions.");
+  const user = await getBusinessUser();
+  if (!(await hasBusinessCompliance(user))) redirect("/billing?error=Upgrade%20to%20Business%20to%20use%20compliance%20review.");
+  if (!canReviewCompliance(user.roleKey)) redirect("/compliance?notice=You cannot review policy exceptions.");
   const result = await reviewPolicyException(prisma, {
     organizationId: user.organizationId,
     reviewerId: user.id,
@@ -735,24 +770,25 @@ export async function reviewExceptionAction(formData: FormData) {
     approve: formData.get("decision") === "approve",
     note: String(formData.get("note") || ""),
   });
-  revalidatePath("/manager");
-  if (!result.ok) redirect(`/manager?notice=${encodeURIComponent(result.error)}`);
-  redirect("/manager?notice=Exception reviewed.");
+  revalidatePath("/compliance");
+  if (!result.ok) redirect(`/compliance?notice=${encodeURIComponent(result.error)}`);
+  redirect("/compliance?notice=Exception reviewed.");
 }
 
 export async function saveRouteAction(payload: { accountIds: string[]; reasons: Record<string, string> }) {
   const user = await getCurrentUser();
+  if (!Array.isArray(payload.accountIds) || payload.accountIds.length < 1 || payload.accountIds.length > 12 || new Set(payload.accountIds).size !== payload.accountIds.length) return { error: "Save 1–12 different accounts per route." };
   const accounts = await prisma.account.findMany({
-    where: { organizationId: user.organizationId, id: { in: payload.accountIds } },
+    where: { ...accountEditScope(user), id: { in: payload.accountIds } },
   });
-  if (accounts.length !== payload.accountIds.length) return { error: "One of those offices is outside your organization." };
+  if (accounts.length !== payload.accountIds.length) return { error: "One of those offices is unavailable or is not assigned to you." };
   const route = await prisma.dailyRoute.create({
     data: {
       organizationId: user.organizationId,
       userId: user.id,
       routeDate: new Date(),
       status: "saved",
-      summary: "Saved stop order. Drive time is not stored on the route. Check drive time when you need a Google Routes duration.",
+      summary: "Saved stop order. Drive time is not stored on the route. Check drive time when you need a current routing provider duration.",
       stops: {
         create: payload.accountIds.map((accountId, index) => ({
           accountId,
@@ -804,13 +840,15 @@ export async function suggestRouteAction(origin: { lat: number; lng: number } | 
       ...item,
       name: accounts.find((account) => account.id === item.accountId)?.name ?? "Office",
     })),
-    note: "Stops come from your records. Straight-line miles are not drive time. Use Check drive time after Google Routes is configured.",
+    note: "Stops come from your records. Straight-line miles are not drive time. Use Check drive time after the routing provider is configured.",
   };
 }
 
 export async function updateOrgAction(formData: FormData) {
   const user = await getCurrentUser();
   if (!canManageOrg(user.roleKey)) redirect("/admin?notice=Only an organization administrator can change these settings.");
+  const requestedCap = formData.get("cap");
+  if (requestedCap != null && (!Number.isFinite(Number(requestedCap)) || Number(requestedCap) < 0)) return { ok: false as const, error: "Enter a valid nonnegative company meal cap." };
   const org = await prisma.organization.findUniqueOrThrow({ where: { id: user.organizationId } });
   const settings = parseOrgSettings(org.settings);
   settings.recentVisitDays = Number(formData.get("recentVisitDays") || settings.recentVisitDays);
@@ -821,7 +859,11 @@ export async function updateOrgAction(formData: FormData) {
   settings.workdayStart = String(formData.get("workdayStart") || settings.workdayStart);
   settings.workdayEnd = String(formData.get("workdayEnd") || settings.workdayEnd);
   settings.aiEnabled = formData.get("aiEnabled") === "on";
-  await prisma.organization.update({
+  const validated = orgSettingsSchema.safeParse(settings);
+  if (!validated.success) return { ok: false as const, error: "Enter positive whole numbers for visit days and invitation hours." };
+  const complianceEnabled = await hasBusinessCompliance(user);
+  await prisma.$transaction(async tx => {
+  await tx.organization.update({
     where: { id: org.id },
     data: {
       name: String(formData.get("name") || org.name),
@@ -829,10 +871,11 @@ export async function updateOrgAction(formData: FormData) {
       branding: { displayName: String(formData.get("name") || org.name), emailFromName: String(formData.get("emailFromName") || org.name) },
     },
   });
+  if (complianceEnabled) {
   const cap = Number(formData.get("cap") || 25);
-  const active = await prisma.mealPolicy.findFirst({ where: { organizationId: org.id, active: true } });
+  const active = await tx.mealPolicy.findFirst({ where: { organizationId: org.id, active: true } });
   if (active) {
-    await prisma.mealPolicy.update({
+    await tx.mealPolicy.update({
       where: { id: active.id },
       data: {
         perPersonCapCents: Math.round(cap * 100),
@@ -841,7 +884,7 @@ export async function updateOrgAction(formData: FormData) {
       },
     });
   } else if (formData.get("createPolicy") === "on") {
-    await prisma.mealPolicy.create({
+    await tx.mealPolicy.create({
       data: {
         organizationId: org.id,
         name: "Internal Meal Policy",
@@ -855,8 +898,12 @@ export async function updateOrgAction(formData: FormData) {
       },
     });
   }
+  if (active || formData.get("createPolicy") === "on") await tx.auditLog.create({ data: { organizationId: org.id, actorId: user.id, action: active ? "meal_policy.updated" : "meal_policy.created", entityType: "MealPolicy", entityId: active?.id || org.id, metadata: { perPersonCapCents: Math.round(cap * 100), reviewedByAccountAdmin: true } } });
+  }
+  });
   revalidatePath("/admin");
-  redirect("/admin?notice=Settings saved.");
+  revalidatePath("/compliance");
+  return { ok: true as const };
 }
 
 export async function createTaskAction(formData: FormData) {
@@ -887,7 +934,7 @@ export async function createTaskAction(formData: FormData) {
 }
 
 export async function createMemberAction(formData: FormData) {
-  const user = await getCurrentUser();
+  const user = await getBusinessUser();
   if (!canManageOrg(user.roleKey)) redirect("/admin?notice=Only an organization administrator can add people.");
   const name = String(formData.get("name") || "").trim();
   const email = String(formData.get("email") || "").trim().toLowerCase();
@@ -913,7 +960,7 @@ export async function createMemberAction(formData: FormData) {
 }
 
 export async function createTerritoryAction(formData: FormData) {
-  const user = await getCurrentUser();
+  const user = await getBusinessUser();
   if (!canManageOrg(user.roleKey)) redirect("/admin?notice=Only an organization administrator can add a territory.");
   const name = String(formData.get("name") || "").trim();
   if (name.length < 2) redirect("/admin?notice=Name the territory.");
@@ -982,10 +1029,13 @@ export async function clinicRespondAction(payload: {
       attendeeCount: payload.attendees,
       deliveryInstructions: payload.deliveryInstructions,
     });
-    return result.ok ? { ok: true as const, message: "Thank you. The lunch is confirmed." } : { error: result.error };
+    if (!result.ok) return { error: result.error };
+    const delivery = await sendLunchConfirmation(result.bookingId, "confirmed");
+    return { ok: true as const, message: delivery.status === "sent" ? "Thank you. The lunch is confirmed. A confirmation email with a calendar invitation has been sent to the office." : "Thank you. The lunch is confirmed, but the confirmation email could not be delivered. Please contact your representative." };
   }
   if (payload.intent === "change" || payload.intent === "request") {
     const link = await prisma.secureLinkToken.findFirst({ where: { tokenHash, revokedAt: null }, include: { booking: true, account: true } });
+    if (link && !await workspaceAccess(prisma, link.organizationId)) return { error: "This workspace is unavailable." };
     if (payload.intent === "request" && link?.accountId && !link.bookingId) {
       const rep = await prisma.accountAssignment.findFirst({ where: { accountId: link.accountId }, include: { user: true } });
       if (rep) {

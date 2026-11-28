@@ -1,0 +1,26 @@
+import Link from "next/link";
+import {connection} from "next/server";
+import {notFound} from "next/navigation";
+import {requireBusinessUser} from "@/lib/auth";
+import {canViewTeam} from "@/lib/permissions";
+import {loadExecutiveDashboard} from "@/lib/services/executive-dashboard";
+export const instant=false;
+export const metadata={title:"Executive intelligence"};
+const pct=(n:number|null)=>n===null?"Unavailable":n.toFixed(1)+"%";
+export default async function ExecutivePage({searchParams}:{searchParams:Promise<{period?:string}>}){
+ await connection();const user=await requireBusinessUser();if(!canViewTeam(user.roleKey))notFound();
+ const {period}=await searchParams;const r=await loadExecutiveDashboard(user.organizationId,period);const m=r.total;
+ const table=(rows:{name:string;accounts:number;coverage:number|null;visits:number;lunches:number;overdue:number;followUpRate:number|null}[]) => <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Name","Active accounts","Coverage","Visits","Lunches","Overdue tasks","Follow-up completion"].map(h=><th key={h} scope="col" className="p-2">{h}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i} className="border-t"><td className="p-2">{row.name}</td><td className="p-2">{row.accounts}</td><td className="p-2">{pct(row.coverage)}</td><td className="p-2">{row.visits}</td><td className="p-2">{row.lunches}</td><td className="p-2">{row.overdue}</td><td className="p-2">{pct(row.followUpRate)}</td></tr>)}</tbody></table></div>;
+ return <main className="mx-auto max-w-6xl space-y-5 px-4 py-5">
+ <Link href="/manager" className="text-sm underline">Team dashboard</Link><h1 className="text-2xl font-semibold">Executive intelligence</h1>
+ <p className="text-sm text-slate-500">Organization-wide operational performance. Activity from {r.start.toISOString().slice(0,10)} through {r.now.toISOString().slice(0,10)} UTC; coverage, unassigned practices and overdue tasks are current snapshots.</p>
+ <div className="flex flex-wrap gap-2">{["week","month","quarter"].map(p=><Link key={p} href={"/manager/executive?period="+p} aria-current={r.period===p?"page":undefined} className={"rounded-full px-4 py-2 text-sm "+(r.period===p?"bg-[#10263E] text-white":"border")}>This {p}</Link>)}</div>
+ <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{[["Active practices",m.accounts],["Recorded physical visits",m.visits],["Completed lunch bookings",m.lunches],["Current coverage",pct(m.coverage)],["Follow-up completion",pct(m.followUpRate)],["Practices due for review",m.due],["Unassigned practices",m.unassigned],["Overdue tasks",m.overdue]].map(([label,value])=><div key={label} className="rounded-2xl bg-white p-4 ring-1 ring-slate-200"><p className="text-2xl font-semibold">{value}</p><p className="text-xs text-slate-500">{label}</p></div>)}</div>
+ <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200"><h2 className="font-semibold">Regional performance</h2><p className="my-2 text-xs text-slate-500">Current account geography; tasks without account associations appear only in organization and representative totals.</p>{table(r.regions)}</section>
+ <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200"><h2 className="font-semibold">Representative performance</h2><p className="my-2 text-xs text-slate-500">Coverage uses currently assigned practices, including shared accounts. Activity uses the recording representative. Representative rows need not sum to organization totals.</p>{table(r.representatives)}</section>
+ <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200"><h2 className="font-semibold">Configured KPI goals</h2><p className="text-xs text-slate-500">Each goal uses its own configured period, independent of the activity filter.</p><div className="mt-3 grid grid-cols-3 gap-2">{[["Met",r.goals.met],["Below full-period target",r.goals.below],["Unavailable",r.goals.unavailable]].map(([l,v])=><div key={l}><p className="text-xl font-semibold">{v}</p><p className="text-xs">{l}</p></div>)}</div><Link href="/manager/kpis" className="mt-3 inline-block text-sm underline">Review goals</Link></section>
+ <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200"><h2 className="font-semibold">Coverage gaps</h2><p className="text-xs text-slate-500">Up to 20 practices due for visit review, oldest recorded visit first.</p><ul className="mt-3 space-y-2">{r.gaps.map(a=><li key={a.id}><Link href={"/accounts/"+a.id} className="underline">{a.name}</Link><p className="text-xs text-slate-500">{a.state} · {a.lastVisitAt?a.lastVisitAt.toISOString().slice(0,10):"No visit recorded"}{a.unassigned?" · Unassigned":""}</p></li>)}</ul>{!r.gaps.length?<p className="text-sm">No current coverage gaps.</p>:null}</section>
+ <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200"><h2 className="font-semibold">Referral intelligence</h2><p className="text-sm text-slate-500">Executive referral aggregation is not available. Account-level verified snapshots must not be summed across overlapping periods or unverified sources.</p></section>
+ <a href={"/api/reports/executive?period="+r.period} className="inline-flex rounded-xl bg-[#10263E] px-4 py-3 text-sm text-white">Export performance CSV</a>
+ </main>;
+}

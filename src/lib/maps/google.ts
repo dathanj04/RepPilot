@@ -51,14 +51,14 @@ export async function geocodeAddress(address: string, fetchImpl: FetchLike = fet
 }
 
 export async function searchPlaces(
-  input: { query: string; bias: LatLng | null },
+  input: { query: string; bias: LatLng | null; area?: import("./search-area").SearchArea | null },
   fetchImpl: FetchLike = fetch,
 ): Promise<MapsCallResult<PlaceCandidate[]>> {
   const key = googleMapsServerKey();
   if (!key) return { status: "not_configured" };
   const body: Record<string, unknown> = {
     textQuery: input.query,
-    pageSize: 8,
+    pageSize: 20,
     languageCode: "en",
     regionCode: "US",
   };

@@ -14,18 +14,34 @@ export function parseSentryDsn(dsn: string): { storeUrl: string; publicKey: stri
 
 type Fields = Record<string, string | number | boolean | null | undefined>;
 
-export async function reportError(error: unknown, fields: Fields = {}) {
-  const message = error instanceof Error ? error.message : "unknown error";
-  logEvent("error", "app.error", { message, ...fields });
-  await Promise.all([
-    sendSentry(message, error instanceof Error ? error.stack : undefined, fields),
-    sendAlert("app.error", message, fields),
-  ]);
+async function hashEventKey(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function reportOperationalAlert(event: string, detail: string, fields: Fields = {}) {
-  logEvent("error", event, { detail, ...fields });
-  await sendAlert(event, detail, fields);
+/** Deliberately exclude raw URLs, exception text, stack traces, email and tokens. */
+export function safeMonitoringFields(fields: Fields): Fields {
+  const route=typeof fields.route==="string"&&/^\/[a-zA-Z0-9_\/\[\]().-]{0,180}$/.test(fields.route)?fields.route:"unknown";
+  return {route,method:["GET","POST","PUT","DELETE","PATCH","HEAD","OPTIONS"].includes(String(fields.method))?fields.method:undefined,
+    routeType:["render","route","action","middleware"].includes(String(fields.routeType))?fields.routeType:undefined};
+}
+async function recordIncident(kind:string, fields:Fields){
+  try {
+    const {prisma}=await import("./db");
+    const route=String(fields.route??"unknown");
+    const fingerprint=await hashEventKey(kind+":"+route);
+    await prisma.operationalEvent.upsert({where:{fingerprint},create:{fingerprint,kind,route},update:{occurrences:{increment:1},lastSeenAt:new Date()}});
+  } catch {logEvent("error","monitor.persistence_failed",{kind});}
+}
+export async function reportError(_error: unknown, fields: Fields = {}) {
+  const safe=safeMonitoringFields(fields),message="Unhandled application error";
+  logEvent("error", "app.error", safe);
+  await Promise.all([recordIncident("app.error",safe),sendSentry(message,undefined,safe),sendAlert("app.error",message,safe)]);
+}
+export async function reportOperationalAlert(event: string, _detail: string, fields: Fields = {}) {
+  const kind=["email.failed","reminder.failed","ops.test"].includes(event)?event:"operation.failed",safe=safeMonitoringFields(fields);
+  logEvent("error",kind,safe);
+  await Promise.all([recordIncident(kind,safe),sendAlert(kind,"Operational failure; inspect the authenticated owner console.",safe)]);
 }
 
 async function sendSentry(message: string, stack: string | undefined, fields: Fields) {
@@ -52,6 +68,7 @@ async function sendSentry(message: string, stack: string | undefined, fields: Fi
 
 async function sendAlert(event: string, detail: string, fields: Fields) {
   const webhook = process.env.ALERT_WEBHOOK_URL;
+  await sendOwnerEmail(event, fields);
   if (!webhook) return;
   await postJson(webhook, { service: "reppilot", event, detail, fields, at: new Date().toISOString() }, {
     "Content-Type": "application/json",
@@ -60,15 +77,36 @@ async function sendAlert(event: string, detail: string, fields: Fields) {
 
 async function postJson(url: string, body: unknown, headers: Record<string, string>) {
   try {
-    await fetch(url, {
+    const response=await fetch(url, {
       method: "POST",
       headers,
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(3000),
     });
-  } catch (error) {
-    logEvent("error", "monitor.delivery_failed", {
-      message: error instanceof Error ? error.message : "unknown",
-    });
+    if(!response.ok){logEvent("error","monitor.delivery_failed",{status:response.status});return null;}
+    const result=await response.json().catch(()=>null) as {id?:string}|null;
+    return result?.id&&/^[a-zA-Z0-9-]{1,100}$/.test(result.id)?result.id:null;
+  } catch {
+    logEvent("error", "monitor.delivery_failed");
   }
+}
+
+async function sendOwnerEmail(event: string, fields: Fields) {
+  const recipient=process.env.OPS_ALERT_EMAIL;
+  const key=process.env.RESEND_API_KEY;
+  const from=process.env.EMAIL_FROM;
+  if(!recipient||!key||!from)return;
+  // Direct provider call avoids recursion through deliverEmail's own failure alerts.
+  // Stable body and key limit each failure/route to one email per 15-minute window.
+  const bucket=Math.floor(Date.now()/900000);
+  const id=await hashEventKey(event+":"+String(fields.route)+":"+bucket);
+  const receipt=await postJson("https://api.resend.com/emails",{
+    from,to:[recipient],subject:"RepPilot operational alert",
+    text:`RepPilot reported ${event}. Route: ${String(fields.route)}. Review the authenticated owner Operations console. No customer content is included in this alert.`
+  },{"Content-Type":"application/json",Authorization:`Bearer ${key}`,"Idempotency-Key":"ops-"+id});
+  if(receipt)try{
+    const {prisma}=await import("./db");
+    const key="operational:alert-receipt:"+receipt;
+    await prisma.rateLimitBucket.upsert({where:{key},create:{key,count:1,resetAt:new Date(Date.now()+86400000)},update:{count:1}});
+  }catch{logEvent("error","monitor.receipt_persistence_failed");}
 }

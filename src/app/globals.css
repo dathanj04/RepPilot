@@ -72,7 +72,7 @@
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --radius: 0.875rem;
+  --radius: 0.625rem;
   --sidebar: #10263e;
   --sidebar-foreground: #ffffff;
   --sidebar-primary: #19b78a;
@@ -133,4 +133,60 @@
   ::selection { background: #b5f4dd; color: #10263e; }
   a, button, input, textarea, select { touch-action: manipulation; }
   :focus-visible { outline: 2px solid #087f5b; outline-offset: 3px; }
+}
+
+/* Field-friendly mobile surfaces and safe-area spacing. */
+@media (max-width: 767px) {
+  .app-mobile-header { height: calc(4.25rem + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); padding-inline: 1.25rem; gap: 1rem; border-bottom-color: #e8edf0; }
+  .mobile-workspace { background: #f4f7f6; padding-bottom: env(safe-area-inset-bottom); overscroll-behavior-y: contain; }
+  .mobile-bottom-nav { bottom: 0; }
+  .mobile-page { overflow-wrap: anywhere; }
+  .mobile-page > div:first-child > :last-child:not(:first-child) { max-width: 100%; }
+  .mobile-workspace input:not([type=checkbox]):not([type=radio]), .mobile-workspace textarea, .mobile-workspace select, .login-page input { font-size: 16px; }
+  .mobile-workspace [data-slot=button], .mobile-workspace [data-slot=input], .mobile-workspace [data-slot=select-trigger] { min-height: 44px; }
+  .mobile-workspace [data-slot=card] { border-radius: .875rem; box-shadow: none; }
+  .mobile-workspace [data-slot=tabs-list] { max-width: 100%; overflow-x: auto; justify-content: flex-start; }
+  .mobile-workspace [data-slot=dialog-content] { max-height: calc(100dvh - 2rem); overflow-y: auto; border-radius: 1.5rem; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
+
+.auth-screen [data-slot=input] { border-radius: .5rem; font-size: 16px; min-height: 48px; }
+.auth-screen [data-slot=button] { border-radius: .5rem; min-height: 48px; }
+
+.auth-screen nav[aria-label="Privacy and support"] { justify-content: center; font-size: 12px; }
+
+/* Preserve Census tile transparency while giving county outlines a distinct color. */
+.county-boundary-tiles img { filter: brightness(0) saturate(100%) invert(28%) sepia(95%) saturate(4900%) hue-rotate(252deg) brightness(95%) contrast(95%); }
+
+.zipcode-boundary-tiles img { filter: brightness(0) saturate(100%) invert(30%) sepia(85%) saturate(2200%) hue-rotate(205deg) brightness(95%) contrast(95%); }
+
+/* Mobile territory uses the full viewport; controls float above the map. */
+@media (max-width: 767px) {
+   .app-viewport[data-map-view="true"] .app-mobile-header,
+   .app-viewport[data-map-view="true"] .app-mobile-header ~ [role="status"] { display: none; }
+  .app-viewport[data-map-view="true"] .mobile-workspace { padding: 0; overflow: hidden; }
+  .territory-map-screen { min-height: 0; padding: 0; gap: 0; height: 100%; }
+  .territory-map-canvas { border: 0; border-radius: 0; box-shadow: none; }
+  .territory-map-search { top: calc(.75rem + env(safe-area-inset-top)); left: 4rem; right: .75rem; }
+  .territory-map-tools { bottom: calc(2rem + env(safe-area-inset-bottom)); }
+}
+
+@media (max-width: 767px) {
+  .app-viewport:not([data-map-view="true"]) .mobile-workspace {
+    overflow-y: auto;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+    padding-left: 0;
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+  .mobile-menu { bottom: calc(1rem + env(safe-area-inset-bottom)); }
+}
+
+/* Route planning has separate scroll and navigation surfaces on phones. */
+@media (max-width:767px) {
+  .territory-map-search { left:.75rem; right:.75rem; }
+  .territory-map-tools { bottom:calc(5rem + env(safe-area-inset-bottom)); }
+  .app-viewport[data-map-view="true"] .mobile-workspace { padding-bottom:calc(3.75rem + env(safe-area-inset-bottom)); }
+  .route-action-bar { bottom:calc(3.75rem + env(safe-area-inset-bottom)); padding-bottom:.5rem; }
+  .route-workspace { padding-bottom:11rem; }
 }

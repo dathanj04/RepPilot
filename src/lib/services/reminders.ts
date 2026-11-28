@@ -1,3 +1,4 @@
+import {workspaceAccess} from "../workspace-access";
 import type { Db } from "../db";
 import { reminderAction, type ReminderKind } from "../domain/reminders";
 import { logEvent } from "../logger";
@@ -10,6 +11,8 @@ export type OutboundEmail = {
   html: string;
   text: string;
   idempotencyKey: string;
+  replyTo?: string;
+  attachments?: { filename: string; content: string; content_type?: string }[];
   userId?: string;
   notification?: { title: string; body: string; href?: string; kind: string };
 };
@@ -43,7 +46,7 @@ export async function processDueReminders(
     where: { status: "SCHEDULED", scheduledFor: { lte: now } },
     include: {
       booking: {
-        include: { account: true, representative: true, organization: true },
+        include: { account: true, invitation: true, representative: true, organization: true },
       },
     },
     orderBy: { scheduledFor: "asc" },
@@ -62,6 +65,10 @@ export async function processDueReminders(
     }
 
     const booking = reminder.booking;
+    if(!await workspaceAccess(db,booking.organizationId,true)){
+      await db.lunchReminder.updateMany({where:{id:reminder.id,status:"SENDING"},data:{status:"SKIPPED",sentAt:now}});
+      results.push({id:reminder.id,status:"skipped"});continue;
+    }
     const action = reminderAction({
       kind: reminder.kind as ReminderKind,
       bookingStatus: booking.status,
@@ -73,6 +80,39 @@ export async function processDueReminders(
         data: { status: "SKIPPED", sentAt: now },
       });
       results.push({ id: reminder.id, status: "skipped" });
+      continue;
+    }
+
+    // A missing recipient is not a transient email-provider failure. Keep the
+    // reminder visibly undelivered, notify the assigned rep once, and avoid
+    // retrying every five minutes until someone corrects/requeues it.
+    const recipient = reminder.kind === "NONRESPONSE_24H"
+      ? booking.representative.email?.trim()
+      : (booking.invitation?.recipientEmail?.trim() || booking.account.email?.trim());
+    if (!recipient) {
+      await db.$transaction(async tx => {
+        const marked = await tx.lunchReminder.updateMany({
+          where: { id: reminder.id, status: "SENDING" },
+          data: { status: "NEEDS_ATTENTION", sentAt: null },
+        });
+        if (marked.count !== 1) return;
+        await tx.notification.create({
+          data: {
+            organizationId: booking.organizationId,
+            userId: booking.representativeId,
+            kind: "reminder_action_required",
+            title: "Lunch reminder needs an email address",
+            body: `No email was sent for ${booking.account.name}. Add the correct recipient address and reschedule this reminder.`,
+            href: `/lunches/${booking.id}`,
+          },
+        });
+      });
+      logEvent("info", "reminder.action_required", {
+        reminderId: reminder.id,
+        bookingId: booking.id,
+        reason: "missing_recipient",
+      });
+      results.push({ id: reminder.id, status: "needs_attention" });
       continue;
     }
 
@@ -93,10 +133,7 @@ export async function processDueReminders(
         attendees: booking.confirmedAttendees ?? booking.expectedAttendees,
         confirmUrl,
       });
-      const to =
-        reminder.kind === "NONRESPONSE_24H"
-          ? booking.representative.email
-          : booking.account.email;
+      const to = recipient;
       const officeReminder =
         reminder.kind === "SEVEN_DAY"
           ? { kind: "reminder_sent", title: "Seven-day reminder sent" }
@@ -129,7 +166,7 @@ export async function processDueReminders(
               },
       });
       const deliveryStatus = delivery && typeof delivery === "object" && "status" in delivery ? String(delivery.status) : "";
-      if (deliveryStatus === "failed") throw new Error("Email delivery failed");
+      if (deliveryStatus !== "sent" && deliveryStatus !== "sending") throw new Error("Email provider has not accepted this reminder");
       if (deliveryStatus === "sending") {
         results.push({ id: reminder.id, status: "in_progress" });
         continue;
@@ -144,8 +181,8 @@ export async function processDueReminders(
         reminderId: reminder.id,
         message: error instanceof Error ? error.message : "unknown",
       });
-      await db.lunchReminder.update({
-        where: { id: reminder.id },
+      await db.lunchReminder.updateMany({
+        where: { id: reminder.id,status:"SENDING" },
         data: { status: "SCHEDULED" },
       });
       results.push({ id: reminder.id, status: "failed" });

@@ -1,5 +1,11 @@
+import {hasBusinessFeatures,BUSINESS_UPGRADE} from "@/lib/domain/paid-access";
+import { AppViewport } from "./app-viewport";
 import Link from "next/link";
-import { Bell, Compass, LogOut, Plus } from "lucide-react";
+import { hasBusinessCompliance } from "@/lib/compliance-access";
+import { LunchAlerts } from "./lunch-alerts";
+import { BrandMark } from "@/components/brand";
+import { TrialExpiry } from "./trial-expiry";
+import { Bell, LogOut, Plus } from "lucide-react";
 import { connection } from "next/server";
 import { requireAppUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -7,15 +13,17 @@ import { canManageOrg, canViewTeam } from "@/lib/permissions";
 import { logoutAction } from "@/lib/actions";
 import { BottomNav, SideNav, type NavItem } from "./nav";
 
-export async function AppShell({ children }: { children: React.ReactNode }) {
+export async function AppShell({ children, allowExpiredTrial = false }: { children: React.ReactNode; allowExpiredTrial?: boolean }) {
   await connection();
-  const user = await requireAppUser();
-  const unread = await prisma.notification.count({
+  const user = await requireAppUser({ allowExpiredTrial });
+  const complianceEnabled = await hasBusinessCompliance(user);
+  const unread = user.trialDaysLeft === 0 ? 0 : await prisma.notification.count({
     where: { userId: user.id, organizationId: user.organizationId, readAt: null },
   });
+  const business=hasBusinessFeatures(user);
   const items: NavItem[] = [
-    { href: "/today", label: "Dashboard", icon: "today" },
-    { href: "/map", label: "My Territory", icon: "map" },
+    { href: "/today", label: "Today", icon: "today" },
+    { href: "/map", label: "Territory", icon: "map" },
     { href: "/accounts", label: "Accounts", icon: "accounts" },
     { href: "/route", label: "Route Planner", icon: "route" },
     { href: "/calendar", label: "Calendar", icon: "calendar" },
@@ -25,18 +33,22 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/reports", label: "Reports", icon: "spending" },
     { href: "/settings", label: "Settings", icon: "settings" },
   ];
+  for(const item of items)if(["/lunches","/meetings","/reports"].includes(item.href)&&!business)item.disabledReason=BUSINESS_UPGRADE;
+  items.splice(items.findIndex((item) => item.href === "/settings"), 0, { href: "/billing", label: "Billing", icon: "billing" });
   if (canViewTeam(user.roleKey)) items.push({ href: "/manager", label: "Team", icon: "admin" });
-  if (canManageOrg(user.roleKey) || user.roleKey === "COMPLIANCE_ADMIN") {
+  if (canManageOrg(user.roleKey)) {
     items.push({ href: "/admin", label: "Admin", icon: "admin" });
   }
+  items.push({ href: "/compliance", label: "Compliance review", icon: "admin", disabledReason: complianceEnabled ? undefined : "To access, please upgrade to Business account." });
+  for(const item of items)if(["/manager","/admin"].includes(item.href)&&!business)item.disabledReason=BUSINESS_UPGRADE;
   items.push({ href: "/more", label: "More", icon: "more" });
 
   return (
-    <div className="h-dvh overflow-hidden bg-background text-foreground">
+    <AppViewport>
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col overflow-y-auto border-r border-white/5 bg-[#0c2035] text-white md:flex">
         <Link href="/today" className="flex items-center gap-3 px-6 py-7">
-          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-[#b5f4dd] text-[#10263E]"><Compass className="size-6" aria-hidden="true" /></span>
-          <span><span className="block text-xl font-semibold tracking-tight">RepPilot<span className="ml-1 text-[#b5f4dd]">AI</span></span><span className="mt-0.5 block text-[11px] tracking-wide text-slate-400">YOUR TERRITORY. IN FOCUS.</span></span>
+          <BrandMark />
+          <span><span className="block text-xl font-semibold tracking-tight">RepPilot</span><span className="mt-0.5 block text-[11px] text-slate-400">Territory management</span></span>
         </Link>
         <SideNav items={items} />
         <form action={logoutAction} className="border-t border-white/10 p-3">
@@ -45,11 +57,12 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </form>
       </aside>
-      <div className="flex h-dvh flex-col md:pl-64">
-        <header className="z-30 flex h-20 shrink-0 items-center justify-between border-b border-slate-200 bg-white/90 px-4 backdrop-blur-xl md:px-8">
-          <div>
-            <p className="text-sm font-semibold text-[#10263E]">{user.organizationName}</p>
-            <p className="text-xs text-[#66758B]">{user.name}</p>
+      <div className="flex h-full min-h-0 flex-col md:pl-64">
+        <header className="app-mobile-header z-30 flex h-20 shrink-0 items-center justify-between border-b border-slate-200 bg-white/90 px-4 backdrop-blur-xl md:px-8">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <BrandMark className="size-9 md:hidden" />
+            <div className="min-w-0"><p className="text-sm font-semibold text-[#10263E] truncate">RepPilot</p>
+            <p className="text-xs text-[#66758B] truncate">{user.name}</p></div>
           </div>
           <div className="flex items-center gap-3">
           <Link href="/accounts/new" className="hidden h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium transition-colors hover:bg-slate-50 sm:inline-flex"><Plus className="size-4" aria-hidden="true" /> Add practice</Link>
@@ -59,14 +72,17 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
           </div>
         </header>
+        {user.trialDaysLeft !== null && user.trialEndsAt ? <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 bg-emerald-50 px-5 py-2.5 text-xs text-emerald-950 md:px-8"><span><strong>{user.trialDaysLeft} {user.trialDaysLeft === 1 ? "day" : "days"} left</strong> in your free trial · Ends {new Date(user.trialEndsAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })} (UTC)</span><Link className="font-semibold underline underline-offset-2" href="/billing">Billing & trial</Link></div> : null}
         {user.isDemo ? (
           <p className="border-b border-emerald-100 bg-emerald-50 px-4 py-2 text-center text-xs text-emerald-900">
             Demonstration organization. Offices, lunches, and spending are fictional.
           </p>
         ) : null}
-        <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0">{children}</div>
+        <div className="mobile-workspace min-h-0 flex-1 overflow-y-auto pl-0 pb-[env(safe-area-inset-bottom)] md:pl-0 md:pb-0">{children}</div>
       </div>
-      <BottomNav unread={unread} />
-    </div>
+      {!allowExpiredTrial && user.trialEndsAt && user.trialDaysLeft !== null ? <TrialExpiry endsAt={user.trialEndsAt} /> : null}
+      {business && user.trialDaysLeft !== 0 ? <LunchAlerts userId={user.id} /> : null}
+      <BottomNav unread={unread} businessAccess={business} />
+    </AppViewport>
   );
 }

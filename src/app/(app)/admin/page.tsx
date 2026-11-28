@@ -1,11 +1,15 @@
+import Link from "next/link";
+import { OrganizationSettingsForm } from "@/components/settings-form";
+import { hasBusinessCompliance } from "@/lib/compliance-access";
+import { COMPLIANCE_UPGRADE } from "@/lib/domain/compliance-access";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
-import { requireAppUser } from "@/lib/auth";
+import { requireBusinessUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { canManageOrg, canReviewCompliance } from "@/lib/permissions";
-import { createMemberAction, createTerritoryAction, updateOrgAction } from "@/lib/actions";
+import { createMemberAction, createTerritoryAction } from "@/lib/actions";
 import { saveCrmMatchAction, syncReferralAction } from "@/lib/visits/actions";
-import { parseOrgSettings } from "@/lib/org-settings";
+import { parseOrgSettings, parseBranding } from "@/lib/org-settings";
 import { formatWhen } from "@/lib/format";
 
 export const instant = false;
@@ -14,7 +18,8 @@ export const metadata = { title: "Admin" };
 export default async function AdminPage({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
   await connection();
   const { notice } = await searchParams;
-  const user = await requireAppUser();
+  const user = await requireBusinessUser();
+  const complianceEnabled = await hasBusinessCompliance(user);
   if (!canManageOrg(user.roleKey) && !canReviewCompliance(user.roleKey)) notFound();
   const [org, members, territories, policy, audits, calendars, crms, accounts] = await Promise.all([
     prisma.organization.findUniqueOrThrow({ where: { id: user.organizationId } }),
@@ -32,9 +37,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   ]);
   const settings = parseOrgSettings(org.settings);
   const integrations = [
-    ["Google Maps", Boolean(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY), "OpenStreetMap is the fallback."],
-    ["Google Routes", Boolean(process.env.GOOGLE_MAPS_API_KEY), "Route suggestions stay straight-line without it."],
-    ["Gemini", Boolean(process.env.GEMINI_API_KEY), "Check-in extraction uses a local parser without it."],
+    ["Map display", Boolean(process.env.NEXT_PUBLIC_TOMTOM_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY), "OpenStreetMap is the fallback."],
+    ["Driving routes", Boolean(process.env.NEXT_PUBLIC_TOMTOM_API_KEY || process.env.GOOGLE_MAPS_API_KEY), "Route suggestions stay straight-line without it."],
+    ["Generative AI", Boolean(process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY), "Briefs retain verified deterministic facts when the provider is unavailable. Check-ins use a local parser."],
     ["Email", Boolean(process.env.RESEND_API_KEY), "Messages are logged as demo deliveries without it."],
     ["Google Calendar", Boolean(process.env.GOOGLE_CLIENT_ID), `${calendars.filter((item) => item.provider === "google" && item.status === "connected").length} connected.`],
     ["Microsoft 365", Boolean(process.env.MICROSOFT_CLIENT_ID), "Not connected until OAuth is configured and tested."],
@@ -45,18 +50,19 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   return (
     <div className="mx-auto max-w-3xl space-y-5 px-4 py-5">
       <h1 className="text-2xl font-semibold">Organization</h1>
+      <Link href="/admin/integrations" className="inline-flex rounded-xl bg-[#10263E] px-4 py-2 text-sm text-white">CRM integration hub</Link>
       {notice ? <p className="rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-slate-200">{notice}</p> : null}
       {canManageOrg(user.roleKey) ? (
-        <form action={updateOrgAction} className="grid gap-2 rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+        <OrganizationSettingsForm>
           <label className="text-sm">Company name<input name="name" defaultValue={org.name} className="mt-1 h-11 w-full rounded-xl border px-3" /></label>
-          <label className="text-sm">Email display name<input name="emailFromName" defaultValue={org.name} className="mt-1 h-11 w-full rounded-xl border px-3" /></label>
+          <label className="text-sm">Email display name<input name="emailFromName" defaultValue={parseBranding(org.branding).emailFromName} className="mt-1 h-11 w-full rounded-xl border px-3" /></label>
           <div className="grid grid-cols-2 gap-2">
             <label className="text-sm">Workday start<input name="workdayStart" defaultValue={settings.workdayStart} className="mt-1 h-11 w-full rounded-xl border px-3" /></label>
             <label className="text-sm">Workday end<input name="workdayEnd" defaultValue={settings.workdayEnd} className="mt-1 h-11 w-full rounded-xl border px-3" /></label>
             <label className="text-sm">Recent visit days<input name="recentVisitDays" type="number" defaultValue={settings.recentVisitDays} className="mt-1 h-11 w-full rounded-xl border px-3" /></label>
             <label className="text-sm">Overdue visit days<input name="overdueVisitDays" type="number" defaultValue={settings.overdueVisitDays} className="mt-1 h-11 w-full rounded-xl border px-3" /></label>
             <label className="text-sm">Lunch invitation hours<input name="invitationExpiryHours" type="number" defaultValue={settings.invitationExpiryHours} className="mt-1 h-11 w-full rounded-xl border px-3" /></label>
-            <label className="text-sm">Internal cap ($ / person)<input name="cap" type="number" step="0.01" defaultValue={policy ? policy.perPersonCapCents / 100 : 25} className="mt-1 h-11 w-full rounded-xl border px-3" /></label>
+            <label className="text-sm">Internal cap ($ / person)<input disabled={!complianceEnabled} title={!complianceEnabled ? COMPLIANCE_UPGRADE : undefined} name="cap" type="number" min="0" step="0.01" defaultValue={policy ? policy.perPersonCapCents / 100 : 25} className="mt-1 h-11 w-full rounded-xl border px-3" /></label>
           </div>
           <fieldset className="text-sm">
             <legend className="font-medium">Meeting invitation lifetimes</legend>
@@ -69,9 +75,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             ))}
           </fieldset>
           <label className="text-sm"><input type="checkbox" name="aiEnabled" defaultChecked={settings.aiEnabled} className="mr-2" />AI features available</label>
-          {!policy ? <label className="text-sm"><input type="checkbox" name="createPolicy" className="mr-2" />Create an internal meal policy</label> : <p className="text-xs text-[#66758B]">{policy.name} {policy.version} is active. The cap is an internal company figure, not a federal meal allowance. Entertainment and referral-linked meals stay prohibited.</p>}
-          <button className="h-11 rounded-xl bg-[#10263E] text-sm font-medium text-white" type="submit">Save organization settings</button>
-        </form>
+          {!policy ? <label className="text-sm"><input disabled={!complianceEnabled} title={!complianceEnabled ? COMPLIANCE_UPGRADE : undefined} type="checkbox" name="createPolicy" className="mr-2" />Create an internal meal policy</label> : <p className="text-xs text-[#66758B]">{policy.name} {policy.version} is active. The cap is an internal company figure, not a federal meal allowance. Entertainment and referral-linked meals stay prohibited.</p>}
+        </OrganizationSettingsForm>
       ) : (
         <p className="text-sm">Compliance review can see settings. Only an organization administrator can change them.</p>
       )}
@@ -108,6 +113,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       </section>
       <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
         <h2 className="font-semibold">Integrations</h2>
+        {canManageOrg(user.roleKey)?<Link href="/admin/hubspot" className="mt-2 inline-flex h-11 items-center rounded-xl bg-[#10263E] px-4 text-sm text-white">Manage HubSpot connection</Link>:null}
+        {canManageOrg(user.roleKey)?<Link href="/admin/salesforce" className="mt-2 ml-2 inline-flex h-11 items-center rounded-xl bg-[#10263E] px-4 text-sm text-white">Manage Salesforce connection</Link>:null}
         <ul className="mt-2 space-y-2 text-sm">
           {integrations.map(([name, live, detail]) => (
             <li key={String(name)}>

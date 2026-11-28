@@ -1,7 +1,14 @@
+import {CancelLunchForm} from "@/components/lunches/cancel-form";
+import { recoverOfficeReminderAction } from "@/lib/actions/reminder-recovery";
+import {canEditTeamRecords} from "@/lib/permissions";
+import {cancellationId} from "@/lib/services/lunch-cancellation";
+import type {CancellationDetails} from "@/lib/email/lunch-cancellation";
+import { hasBusinessCompliance } from "@/lib/compliance-access";
+import { COMPLIANCE_UPGRADE } from "@/lib/domain/compliance-access";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { requireAppUser } from "@/lib/auth";
+import { requireBusinessUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { formatCents } from "@/lib/domain/spending";
 import { formatWhen } from "@/lib/format";
@@ -26,13 +33,15 @@ export default async function LunchDetailPage({
   searchParams: Promise<{ notice?: string }>;
 }) {
   await connection();
-  const user = await requireAppUser();
+  const user = await requireBusinessUser();
+  const businessCompliance = await hasBusinessCompliance(user);
   const { id } = await params;
   const { notice } = await searchParams;
   const lunch = await prisma.lunchBooking.findFirst({
     where: { id, organizationId: user.organizationId },
     include: {
       account: true,
+      invitation:{select:{recipientEmail:true}},
       order: {
         include: {
           receipts: {
@@ -48,6 +57,9 @@ export default async function LunchDetailPage({
     },
   });
   if (!lunch) notFound();
+  const cancellation=await prisma.auditLog.findUnique({where:{id:cancellationId("booking",lunch.id)}});
+  const delivery=await prisma.notificationDelivery.findUnique({where:{idempotencyKey:cancellationId("booking",lunch.id)}});
+  const cancelDetails=cancellation?.metadata as unknown as CancellationDetails|undefined;
   const attendees = lunch.confirmedAttendees ?? lunch.expectedAttendees;
   const amountCents = lunch.order?.finalAmountCents ?? lunch.order?.estimatedAmountCents ?? lunch.estimatedBudgetCents ?? 0;
   const preview = await previewBookingPolicy(prisma, {
@@ -95,6 +107,7 @@ export default async function LunchDetailPage({
 
   return (
     <PageFrame title="Lunch order" subtitle={`${lunch.account.name} · ${formatWhen(lunch.slotStartsAt, lunch.timezone)}`} action={<Link href={`/accounts/${lunch.accountId}`} className="inline-flex h-11 items-center rounded-xl px-4 text-sm font-medium ring-1 ring-slate-200">Office</Link>}>
+    {lunch.status!=="COMPLETED"&&(canEditTeamRecords(user.roleKey)||lunch.representativeId===user.id)?<CancelLunchForm kind="booking" id={lunch.id} email={lunch.invitation?.recipientEmail??lunch.account.email??""} hasOrder={Boolean(lunch.order&&!["NOT_STARTED","CANCELED"].includes(lunch.order.status))} cancelled={lunch.status==="CANCELED"} reason={cancelDetails?.reason} deliveryStatus={delivery?.status??(cancelDetails?.notifyOffice===false?"not_requested":undefined)}/>:null}
     <div className="grid gap-4 lg:grid-cols-2">
       <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 lg:col-span-2">
         {notice ? <p className="mb-2 rounded-xl bg-[#F5F7FA] px-3 py-2 text-sm">{notice}</p> : null}
@@ -107,6 +120,15 @@ export default async function LunchDetailPage({
             <p className="mt-2 text-xs text-[#66758B]">The office requested a time you offered. Approving places it on your RepPilot calendar. It is only a tentative hold until then.</p>
           </form>
         ) : null}
+        {["SCHEDULED", "CONFIRMED"].includes(lunch.status) ? (
+          <div className="mt-4">
+            <a href={`/api/lunches/${lunch.id}/calendar`} download
+              className="inline-flex min-h-11 items-center rounded-xl border border-[#10263E] px-4 py-2 text-sm font-semibold text-[#10263E] hover:bg-slate-50">
+              Download calendar event (.ics)
+            </a>
+            <p className="mt-2 text-xs text-[#66758B]">Save this event to Apple, Google, or Outlook Calendar. This is a manual download; RepPilot has not automatically added it to an external calendar.</p>
+          </div>
+        ) : null}
         <p className="mt-1 text-sm">{lunch.purpose}</p>
         <p className="mt-2 text-sm">Attendance: {lunch.confirmedAttendees != null ? `${lunch.confirmedAttendees} confirmed` : `${lunch.expectedAttendees} expected`} · Spend on file: {formatCents(amountCents)}</p>
       </section>
@@ -117,6 +139,26 @@ export default async function LunchDetailPage({
             <li key={reminder.id}>
               <p className="font-medium capitalize">{reminder.kind.replaceAll("_", " ").toLowerCase()}</p>
               <p className="text-[#66758B]">{reminder.status.toLowerCase()} · {formatWhen(reminder.scheduledFor, lunch.timezone)}</p>
+              {reminder.status === "NEEDS_ATTENTION" && lunch.slotStartsAt.getTime() <= Date.now() + 15 * 60_000 ? (
+                <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-950">This lunch has passed or is too close to start. Historical reminders cannot be re-sent.</p>
+              ) : null}
+              {reminder.status === "NEEDS_ATTENTION" && lunch.slotStartsAt.getTime() > Date.now() + 15 * 60_000 && ["SCHEDULED", "CONFIRMED"].includes(lunch.status) && (canEditTeamRecords(user.roleKey) || lunch.representativeId === user.id) ? (
+                <form action={recoverOfficeReminderAction} className="mt-3 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                  <input type="hidden" name="bookingId" value={lunch.id} />
+                  <input type="hidden" name="reminderId" value={reminder.id} />
+                  <label htmlFor={`recipient-${reminder.id}`} className="block text-sm font-semibold text-amber-950">Correct office recipient email</label>
+                  <input id={`recipient-${reminder.id}`} name="recipientEmail" type="email" required
+                    defaultValue={lunch.invitation?.recipientEmail || lunch.account.email || ""}
+                    autoComplete="email" maxLength={254}
+                    className="min-h-11 w-full rounded-lg border border-amber-300 bg-white px-3 text-sm text-slate-950"
+                    placeholder="office@example.com" />
+                  <p className="text-xs leading-5 text-amber-950">
+                    {lunch.invitationId ? "Updates this lunch invitation recipient only." : "Updates this practice account's contact email."}
+                    {" "}The reminder will be requeued; no email is sent by this button.
+                  </p>
+                  <button type="submit" className="min-h-11 rounded-lg bg-[#10263E] px-4 py-2 text-sm font-semibold text-white">Save email & reschedule reminder</button>
+                </form>
+              ) : null}
             </li>
           ))}
         </ol>
@@ -131,6 +173,10 @@ export default async function LunchDetailPage({
       ) : null}
       <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
         <h2 className="font-semibold">Meal compliance & order review</h2>
+        {!businessCompliance ? <div aria-disabled="true" title={COMPLIANCE_UPGRADE} className="mt-3 rounded-xl bg-slate-100 p-4 text-slate-500"><p>Business feature · Compliance review</p><p className="mt-1 text-sm">{COMPLIANCE_UPGRADE}</p><Link href="/billing" className="mt-2 inline-flex min-h-11 items-center underline">View Business plans</Link></div> : null}
+        <fieldset disabled={!businessCompliance} className={!businessCompliance ? "hidden" : "contents"}>
+        <p className="mt-2 text-sm">Compliance decisions are reviewed by your account administrator.</p>
+        {canReviewCompliance(user.roleKey) ? <Link href="/compliance" className="inline-flex min-h-11 items-center text-sm font-semibold underline">Open compliance reviews & policy setup</Link> : null}
         <p className="text-sm">Office: {lunch.account.name}</p>
         <p className="text-sm">Sponsor: {user.organizationName}</p>
         <p className="mt-2 text-sm">Order total: {formatCents(amountCents)} · Eligible attendees: {attendees} · Cost per attendee: {preview.decision.perPersonCents != null ? formatCents(preview.decision.perPersonCents) : "—"}</p>
@@ -142,7 +188,8 @@ export default async function LunchDetailPage({
         <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
           <Status label="Meeting approval" value={lunch.purpose.length > 8 ? "Documented" : "Missing"} />
           <Status label="Budget review" value={gate.allowed ? "Clear" : "Blocked"} />
-          <Status label="Compliance review" value={preview.decision.result} />
+          <Status label="Policy checks" value={preview.decision.result} />
+          <Status label="Administrator review" value={lunch.order?.approvalStatus ?? "NOT_REQUESTED"} />
           <Status label="Policy exception" value={exception?.status ?? "None"} />
           <Status label="Order submission" value={gate.allowed ? "Eligible" : "SUBMISSION BLOCKED"} />
         </div>
@@ -162,8 +209,9 @@ export default async function LunchDetailPage({
           </form>
         ) : null}
         {canReviewCompliance(user.roleKey) && exception?.status === "pending" ? (
-          <p className="mt-2 text-xs">Review this request on the team page.</p>
+          <p className="mt-2 text-xs">Review this request on the compliance page.</p>
         ) : null}
+        </fieldset>
       </section>
       <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
         <h2 className="font-semibold">Order catering</h2>
@@ -184,7 +232,7 @@ export default async function LunchDetailPage({
         {lunch.order?.approvalStatus === "PENDING" ? (
           <p className="mt-2 text-sm">
             {approvalGate.meetingApproved
-              ? "Waiting for a manager or compliance reviewer. The representative on this lunch cannot approve the catering."
+              ? "Waiting for your account administrator. The representative on this lunch cannot approve the catering."
               : "The office asked for catering. Approve the lunch time first. Catering still needs a separate reviewer, and no order is placed."}
           </p>
         ) : null}

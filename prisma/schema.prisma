@@ -12,9 +12,16 @@ datasource db {
 
 model User {
   id                 String   @id @default(cuid())
+  disabledAt         DateTime?
+  sessionVersion     Int @default(0)
+  mfa                UserMfa?
+  passwordResets     PasswordResetToken[]
   email              String   @unique
   name               String
   passwordHash       String
+  billingName        String?
+  billingEmail       String?
+  billingPlanPreference String?
   phone              String?
   timezone           String   @default("America/Chicago")
   title              String?
@@ -55,6 +62,7 @@ model Role {
 }
 
 model Organization {
+  suspendedAt DateTime?
   id        String   @id @default(cuid())
   name      String
   slug      String   @unique
@@ -119,6 +127,11 @@ model Subscription {
   plan              String
   status            String
   priceMonthlyCents Int?
+  stripeCustomerId  String? @unique
+  billingPayerUserId String?
+  stripeCheckoutId String?
+  trialStartedAt    DateTime?
+  trialEndsAt       DateTime?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -176,6 +189,7 @@ model Account {
   referralCommunicationPreference   String?
   lastVisitAt                       DateTime?
   nextFollowUpAt                    DateTime?
+  visitFrequencyDays                Int?
   isDemo                            Boolean   @default(false)
   createdAt                         DateTime  @default(now())
   updatedAt                         DateTime  @updatedAt
@@ -316,6 +330,7 @@ model FollowUpTask {
 }
 
 model DailyRoute {
+  planning       Json?
   id             String   @id @default(cuid())
   organizationId String
   userId         String
@@ -1045,4 +1060,37 @@ model AccountDeletionRequest {
   completedAt DateTime?
 
   @@index([status, requestedAt])
+}
+
+model UserMfa {
+  userId String @id
+  secretCiphertext String?
+  pendingSecretCiphertext String?
+  pendingExpiresAt DateTime?
+  enabledAt DateTime?
+  lastUsedStep BigInt?
+  recoveryHashes Json @default("[]")
+  updatedAt DateTime @updatedAt
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+}
+
+model PasswordResetToken {
+  id String @id @default(cuid())
+  userId String
+  tokenHash String @unique
+  expiresAt DateTime
+  usedAt DateTime?
+  createdAt DateTime @default(now())
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  @@index([userId,expiresAt])
+}
+
+model OperationalEvent {
+  fingerprint String @id
+  kind String
+  route String
+  occurrences Int @default(1)
+  firstSeenAt DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  @@index([lastSeenAt])
 }

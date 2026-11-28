@@ -5,9 +5,11 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { consumeSharedRateLimit } from "@/lib/domain/rate-limit-store";
 import { appointmentTravelWarnings, formatDriveDuration } from "@/lib/maps/provider";
-import { computeDrive, searchPlaces } from "@/lib/maps/google";
+import { computeDrive, searchPlaces } from "@/lib/maps/service";
 import { findDuplicateAccount } from "@/lib/services/accounts";
-import { googleMapsServerKey } from "@/lib/maps-config";
+import { mapsServiceConfigured } from "@/lib/maps-config";
+
+import { placesInArea, validSearchArea, type SearchArea } from "./search-area";
 
 const TRAVEL_BUFFER_MINUTES = 10;
 
@@ -34,24 +36,26 @@ async function recordMapsCall(input: { organizationId: string; actorId: string; 
   });
 }
 
-export async function searchPlacesAction(query: string, bias: { lat: number; lng: number } | null) {
+export async function searchPlacesAction(query: string, bias: { lat: number; lng: number } | null, area?: SearchArea | null) {
   const user = await getCurrentUser();
   const text = query.trim();
+  if (area && !validSearchArea(area)) return { configured: true, places: [], message: "Move or zoom the map to select a valid search area." };
   if (text.length < 3 || text.length > 120) {
-    return { configured: Boolean(googleMapsServerKey()), places: [], message: "Enter at least 3 characters, such as a specialty and city." };
+    return { configured: Boolean(mapsServiceConfigured()), places: [], message: "Enter at least 3 characters, such as a specialty and city." };
   }
-  if (!googleMapsServerKey()) {
+  if (!mapsServiceConfigured()) {
     return {
       configured: false,
       places: [],
-      message: "Places search needs a server Google Maps key with the Places API (New) enabled. No sample offices were added.",
+      message: "Configure TomTom or Google Places to find offices. No sample offices were added.",
     };
   }
   const limit = await consumeSharedRateLimit(prisma, `maps:places:${user.id}`, 20, 10 * 60_000);
   if (!limit.ok) {
     return { configured: true, places: [], message: "Places search is paused for a few minutes so this organization does not burn the map quota." };
   }
-  const result = await searchPlaces({ query: text, bias: validPoint(bias) });
+  const searchCenter = validSearchArea(area) ? { lat: (area.north + area.south) / 2, lng: (area.east + area.west) / 2 } : validPoint(bias);
+  const result = await searchPlaces({ query: text, bias: searchCenter, area });
   if (result.status !== "ok") {
     await recordMapsCall({
       organizationId: user.organizationId,
@@ -73,10 +77,11 @@ export async function searchPlacesAction(query: string, bias: { lat: number; lng
     status: "ok",
     resultCount: result.value.length,
   });
-  if (result.value.length === 0) {
-    return { configured: true, places: [], message: "Google Places returned no office with a complete street address. Nothing was invented." };
+  const visiblePlaces = placesInArea(result.value, area);
+  if (visiblePlaces.length === 0) {
+    return { configured: true, places: [], message: "No offices with complete addresses were returned in this area. Try a practice name or a wider map area." };
   }
-  return { configured: true, places: result.value, message: "These results are not saved until you add an office." };
+  return { configured: true, places: visiblePlaces, message: `${visiblePlaces.length} offices shown on the map. These are search results, not saved accounts. Provider limits apply; this is not a complete directory.` };
 }
 
 export async function addDiscoveredAccountAction(formData: FormData) {
@@ -94,7 +99,7 @@ export async function addDiscoveredAccountAction(formData: FormData) {
   if (!data.name || !data.specialty || !data.street || !data.city || !data.state || !data.zip) {
     return { error: "Name, specialty, and a complete address are required." };
   }
-  if (!Number.isFinite(data.latitude) || !Number.isFinite(data.longitude)) {
+  if (!Number.isFinite(data.latitude) || !Number.isFinite(data.longitude) || Math.abs(data.latitude) > 90 || Math.abs(data.longitude) > 180) {
     return { error: "This place did not include coordinates, so it was not added." };
   }
   const duplicate = await findDuplicateAccount(prisma, {
@@ -104,7 +109,8 @@ export async function addDiscoveredAccountAction(formData: FormData) {
     zip: data.zip,
   });
   if (duplicate) return { error: "An office with this name and address is already in your organization.", accountId: duplicate.id };
-  const account = await prisma.account.create({
+  const accountId = await prisma.$transaction(async tx => {
+    const account = await tx.account.create({
     data: {
       organizationId: user.organizationId,
       name: data.name,
@@ -119,10 +125,10 @@ export async function addDiscoveredAccountAction(formData: FormData) {
       status: "ACTIVE",
     },
   });
-  await prisma.accountAssignment.create({
+    await tx.accountAssignment.create({
     data: { organizationId: user.organizationId, accountId: account.id, userId: user.id },
   });
-  await prisma.auditLog.create({
+    await tx.auditLog.create({
     data: {
       organizationId: user.organizationId,
       actorId: user.id,
@@ -132,9 +138,11 @@ export async function addDiscoveredAccountAction(formData: FormData) {
       metadata: { name: data.name, source: "places" },
     },
   });
+    return account.id;
+  });
   revalidatePath("/map");
   revalidatePath("/accounts");
-  return { accountId: account.id };
+  return { accountId };
 }
 
 export async function computeDriveAction(input: { origin: { lat: number; lng: number } | null; accountIds: string[] }) {
@@ -171,7 +179,7 @@ export async function computeDriveAction(input: { origin: { lat: number; lng: nu
   }));
   if (missing.length > 0) {
     return {
-      configured: Boolean(googleMapsServerKey()),
+      configured: Boolean(mapsServiceConfigured()),
       plan: null,
       warnings: appointmentTravelWarnings({ stops: timed, legs: null, bufferMinutes: TRAVEL_BUFFER_MINUTES }),
       message: `${missing.map((account) => account.name).join(", ")} still need coordinates. Drive time was not estimated.`,
@@ -187,18 +195,18 @@ export async function computeDriveAction(input: { origin: { lat: number; lng: nu
   ];
   if (points.length < 2) {
     return {
-      configured: Boolean(googleMapsServerKey()),
+      configured: Boolean(mapsServiceConfigured()),
       plan: null,
       warnings: [],
       message: "Share your location or add a second office before asking for drive time.",
     };
   }
-  if (!googleMapsServerKey()) {
+  if (!mapsServiceConfigured()) {
     return {
       configured: false,
       plan: null,
       warnings: appointmentTravelWarnings({ stops: timed, legs: null, bufferMinutes: TRAVEL_BUFFER_MINUTES }),
-      message: "Google Routes is not configured. No drive time is shown.",
+      message: "Driving routes are not configured. No drive time is shown.",
     };
   }
   const limit = await consumeSharedRateLimit(prisma, `maps:routes:${user.id}`, 30, 10 * 60_000);
@@ -232,7 +240,7 @@ export async function computeDriveAction(input: { origin: { lat: number; lng: nu
   return {
     configured: true,
     plan: {
-      source: "google_routes" as const,
+      source: result.value.source,
       durationSeconds: result.value.durationSeconds,
       distanceMeters: result.value.distanceMeters,
       trafficApplied: result.value.trafficApplied,
@@ -241,7 +249,7 @@ export async function computeDriveAction(input: { origin: { lat: number; lng: nu
     },
     warnings: appointmentTravelWarnings({ stops: timed, legs: betweenStops, bufferMinutes: TRAVEL_BUFFER_MINUTES }),
     message: result.value.trafficApplied
-      ? "Drive time is from Google Routes and includes current traffic."
-      : "Drive time is from Google Routes. Traffic did not change the no-traffic duration.",
+      ? `Drive time is from ${result.value.source === "tomtom_routes" ? "TomTom" : "Google Routes"} and includes current traffic.`
+      : `Drive time is from ${result.value.source === "tomtom_routes" ? "TomTom" : "Google Routes"}. No additional traffic delay was reported.`,
   };
 }

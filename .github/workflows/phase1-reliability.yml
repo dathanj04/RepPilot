@@ -1,0 +1,45 @@
+name: Phase 1 reliability checks
+
+on:
+  pull_request:
+    branches: [deploy/vercel-test]
+    paths:
+      - 'src/lib/services/lunches.ts'
+      - 'src/lib/permissions.ts'
+      - 'src/lib/permissions.test.ts'
+      - 'src/lib/actions.ts'
+      - 'src/lib/domain/visit-next-action.ts'
+      - 'src/lib/domain/visit-next-action.test.ts'
+      - 'src/components/accounts/account-tools.tsx'
+      - 'src/lib/domain/invitations.ts'
+      - 'src/lib/domain/invitations.test.ts'
+      - 'src/lib/email/send.ts'
+      - 'src/lib/services/reminders.ts'
+      - 'src/lib/domain/reminders.ts'
+      - 'src/lib/domain/reminders-lifecycle.test.ts'
+      - 'src/lib/services/reminder-recovery.ts'
+      - 'src/lib/services/reminder-recovery.test.ts'
+      - 'src/lib/domain/reminder-recovery.ts'
+      - 'src/lib/domain/reminder-recovery.test.ts'
+      - 'src/lib/actions/reminder-recovery.ts'
+      - 'src/lib/domain/lunch-calendar.ts'
+      - 'src/lib/domain/lunch-calendar.test.ts'
+      - 'src/app/api/lunches/**'
+      - 'src/app/(app)/lunches/**'
+      - '.github/workflows/phase1-reliability.yml'
+
+jobs:
+  verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Lunch confirmation replay regression
+        run: npx vitest run src/lib/domain/invitations.test.ts src/lib/domain/lunch-calendar.test.ts src/lib/domain/reminder-recovery.test.ts src/lib/services/reminder-recovery.test.ts src/lib/permissions.test.ts src/lib/domain/reminders-lifecycle.test.ts src/lib/domain/route-planning.test.ts src/lib/domain/visit-next-action.test.ts
+      - name: TypeScript
+        run: npx tsc --noEmit
