@@ -189,6 +189,7 @@ model Account {
   referralCommunicationPreference   String?
   lastVisitAt                       DateTime?
   nextFollowUpAt                    DateTime?
+  visitFrequencyDays                Int?
   isDemo                            Boolean   @default(false)
   createdAt                         DateTime  @default(now())
   updatedAt                         DateTime  @updatedAt
