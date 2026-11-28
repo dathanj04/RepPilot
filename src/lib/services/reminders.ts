@@ -46,7 +46,7 @@ export async function processDueReminders(
     where: { status: "SCHEDULED", scheduledFor: { lte: now } },
     include: {
       booking: {
-        include: { account: true, representative: true, organization: true },
+        include: { account: true, invitation: true, representative: true, organization: true },
       },
     },
     orderBy: { scheduledFor: "asc" },
@@ -88,7 +88,7 @@ export async function processDueReminders(
     // retrying every five minutes until someone corrects/requeues it.
     const recipient = reminder.kind === "NONRESPONSE_24H"
       ? booking.representative.email?.trim()
-      : booking.account.email?.trim();
+      : (booking.invitation?.recipientEmail?.trim() || booking.account.email?.trim());
     if (!recipient) {
       await db.$transaction(async tx => {
         const marked = await tx.lunchReminder.updateMany({

@@ -8,6 +8,12 @@ on:
       - 'src/lib/domain/invitations.ts'
       - 'src/lib/domain/invitations.test.ts'
       - 'src/lib/email/send.ts'
+      - 'src/lib/services/reminders.ts'
+      - 'src/lib/services/reminder-recovery.ts'
+      - 'src/lib/services/reminder-recovery.test.ts'
+      - 'src/lib/domain/reminder-recovery.ts'
+      - 'src/lib/domain/reminder-recovery.test.ts'
+      - 'src/lib/actions/reminder-recovery.ts'
       - 'src/lib/domain/lunch-calendar.ts'
       - 'src/lib/domain/lunch-calendar.test.ts'
       - 'src/app/api/lunches/**'
@@ -26,6 +32,6 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Lunch confirmation replay regression
-        run: npx vitest run src/lib/domain/invitations.test.ts src/lib/domain/lunch-calendar.test.ts
+        run: npx vitest run src/lib/domain/invitations.test.ts src/lib/domain/lunch-calendar.test.ts src/lib/domain/reminder-recovery.test.ts src/lib/services/reminder-recovery.test.ts
       - name: TypeScript
         run: npx tsc --noEmit
