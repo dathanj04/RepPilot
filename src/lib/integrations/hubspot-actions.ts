@@ -22,7 +22,7 @@ export async function connectHubSpotAction(form:FormData){
   await prisma.$transaction(async tx=>{
    const existing=await tx.externalCRMConnection.findUnique({where:{organizationId_provider:{organizationId:user.organizationId,provider:"hubspot"}}});
    if(existing) {
-    await tx.practiceCrmMatch.deleteMany({where:{organizationId:user.organizationId,connectionId:existing.id}});
+    await tx.practiceCrmMatch.updateMany({where:{organizationId:user.organizationId,connectionId:existing.id},data:{status:"ambiguous",note:"Connection changed. Verify this company against the new HubSpot portal before approving."}});
     await tx.externalCRMConnection.update({where:{id:existing.id},data:{status:"connected",credentialCiphertext:encrypted,lastSyncAt:null,lastSyncStatus:null}});
    } else await tx.externalCRMConnection.create({data:{organizationId:user.organizationId,provider:"hubspot",status:"connected",credentialCiphertext:encrypted}});
    await tx.auditLog.create({data:{organizationId:user.organizationId,actorId:user.id,action:"crm.hubspot.connected",entityType:"ExternalCRMConnection",entityId:user.organizationId,metadata:{provider:"hubspot"}}});
