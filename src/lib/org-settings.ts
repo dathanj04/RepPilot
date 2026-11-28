@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { workflowRuleSchema } from "./domain/workflow-automation";
 import { kpiSchema } from "./domain/management-kpis";
 import { playbookSchema } from "./domain/outreach-playbooks";
 
@@ -13,6 +14,7 @@ export const orgSettingsSchema = z.object({
   allowedInvitationHours: z.array(z.union([z.literal(24), z.literal(48), z.literal(168)])).default([24, 48, 168]),
   aiEnabled: z.boolean().default(true),
   monthlyAiLimit: z.number().int().nonnegative().default(200),
+  workflowRules: z.array(workflowRuleSchema).max(100).catch([]).default([]),
   managementKpis: z.array(kpiSchema).max(200).catch([]).default([]),
   outreachPlaybooks: z.array(playbookSchema).max(50).catch([]).default([]),
   previewCapabilities: z.array(z.string()).default([]),
