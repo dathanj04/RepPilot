@@ -8,6 +8,7 @@ export type PlaceCandidate = {
   zip: string;
   lat: number;
   lng: number;
+  preview?: { source:"TomTom"; phones:string[]; websites:string[]; categories:string[]; hours:{date:string;ranges:string[]}[] };
 };
 
 export type DriveLeg = {
