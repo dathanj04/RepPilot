@@ -6,6 +6,7 @@ export function validateReminderRecovery(input: {
   reminderStatus: string;
   reminderKind: string;
   bookingStatus: string;
+  bookingConfirmedAt: Date | null;
   bookingStartsAt: Date;
   now: Date;
   email: string;
@@ -23,6 +24,9 @@ export function validateReminderRecovery(input: {
   }
   if (!["SCHEDULED", "CONFIRMED"].includes(input.bookingStatus)) {
     return { ok: false as const, error: "This lunch is no longer approved and active." };
+  }
+  if (input.reminderKind === "FORTY_EIGHT_HOUR" && input.bookingConfirmedAt) {
+    return { ok: false as const, error: "The office already confirmed this lunch; this confirmation request will not be sent." };
   }
   if (input.bookingStartsAt.getTime() <= input.now.getTime() + 15 * 60_000) {
     return { ok: false as const, error: "This lunch is too close or has already passed. The reminder was not rescheduled." };
