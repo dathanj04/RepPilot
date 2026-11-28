@@ -119,6 +119,15 @@ export default async function LunchDetailPage({
             <p className="mt-2 text-xs text-[#66758B]">The office requested a time you offered. Approving places it on your RepPilot calendar. It is only a tentative hold until then.</p>
           </form>
         ) : null}
+        {["SCHEDULED", "CONFIRMED"].includes(lunch.status) ? (
+          <div className="mt-4">
+            <a href={`/api/lunches/${lunch.id}/calendar`} download
+              className="inline-flex min-h-11 items-center rounded-xl border border-[#10263E] px-4 py-2 text-sm font-semibold text-[#10263E] hover:bg-slate-50">
+              Download calendar event (.ics)
+            </a>
+            <p className="mt-2 text-xs text-[#66758B]">Save this event to Apple, Google, or Outlook Calendar. This is a manual download; RepPilot has not automatically added it to an external calendar.</p>
+          </div>
+        ) : null}
         <p className="mt-1 text-sm">{lunch.purpose}</p>
         <p className="mt-2 text-sm">Attendance: {lunch.confirmedAttendees != null ? `${lunch.confirmedAttendees} confirmed` : `${lunch.expectedAttendees} expected`} · Spend on file: {formatCents(amountCents)}</p>
       </section>
