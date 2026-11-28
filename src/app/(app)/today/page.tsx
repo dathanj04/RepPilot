@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { territoryPriorities } from "@/lib/domain/territory-priorities";
 import { hasBusinessFeatures } from "@/lib/domain/paid-access";
+import { accountEditScope } from "@/lib/permissions";
 import { connection } from "next/server";
 import { requireAppUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -52,7 +53,7 @@ export default async function TodayPage() {
       include: { account: true },
       orderBy: { slotStartsAt: "asc" },
     }),
-    prisma.account.findMany({ where: { organizationId: user.organizationId, status: "ACTIVE" } }),
+    prisma.account.findMany({ where: { ...accountEditScope(user), status: "ACTIVE" } }),
     prisma.dailyRoute.findFirst({
       where: { organizationId: user.organizationId, userId: user.id },
       orderBy: { createdAt: "desc" },
@@ -192,7 +193,8 @@ export default async function TodayPage() {
       </div>
       <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
         <h2 className="font-semibold text-[#10263E]">Priority accounts</h2>
-        <p className="mt-1 text-sm text-[#66758B]">Suggested next actions across your workspace, based on recorded activity. Not a driving route or referral prediction.</p>
+        <p className="mt-1 text-sm text-[#66758B]">Suggested next actions across your accessible accounts, based on recorded activity. Not a driving route or referral prediction.</p>
+        {priorities.length > 0 ? <Link className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-[#10263E] px-4 text-sm font-medium text-white" href="/route?priorities=1">Plan priority route</Link> : null}
         {priorities.length === 0 ? <p className="mt-3 text-sm text-slate-500">No priority accounts based on current records.</p> : null}
         <ul className="mt-3 grid gap-3 sm:grid-cols-2">
           {priorities.map(item => <li key={item.id} className="rounded-xl border border-slate-200 p-4">
