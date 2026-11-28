@@ -1,0 +1,27 @@
+name: Phase 1 reliability checks
+
+on:
+  pull_request:
+    branches: [deploy/vercel-test]
+    paths:
+      - 'src/lib/services/lunches.ts'
+      - 'src/lib/domain/invitations.ts'
+      - 'src/lib/domain/invitations.test.ts'
+      - 'src/lib/email/send.ts'
+      - '.github/workflows/phase1-reliability.yml'
+
+jobs:
+  verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Lunch confirmation replay regression
+        run: npx vitest run src/lib/domain/invitations.test.ts
+      - name: TypeScript
+        run: npx tsc --noEmit
