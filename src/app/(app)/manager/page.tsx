@@ -87,6 +87,7 @@ export default async function ManagerPage({ searchParams }: { searchParams: Prom
       <Link href="/manager/themes" className="inline-flex h-11 items-center rounded-xl bg-[#10263E] px-4 text-sm font-semibold text-white">Monthly outreach themes</Link>
       <Link href="/manager/lunch-analytics" className="ml-2 inline-flex h-11 items-center rounded-xl bg-[#10263E] px-4 text-sm font-semibold text-white">Lunch &amp; Learn analytics</Link>
       <Link href="/manager/playbooks" className="ml-2 inline-flex h-11 items-center rounded-xl bg-[#10263E] px-4 text-sm font-semibold text-white">Outreach playbooks</Link>
+      <Link href="/manager/kpis" className="ml-2 inline-flex h-11 items-center rounded-xl bg-[#10263E] px-4 text-sm font-semibold text-white">Management KPIs</Link>
       <div className="grid grid-cols-2 gap-3">
         <Stat label="Active offices" value={String(accounts)} />
         <Stat label="Open follow-ups" value={String(tasks)} />
