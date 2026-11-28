@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { kpiSchema } from "./domain/management-kpis";
 import { playbookSchema } from "./domain/outreach-playbooks";
 
 export const orgSettingsSchema = z.object({
@@ -12,6 +13,7 @@ export const orgSettingsSchema = z.object({
   allowedInvitationHours: z.array(z.union([z.literal(24), z.literal(48), z.literal(168)])).default([24, 48, 168]),
   aiEnabled: z.boolean().default(true),
   monthlyAiLimit: z.number().int().nonnegative().default(200),
+  managementKpis: z.array(kpiSchema).max(200).catch([]).default([]),
   outreachPlaybooks: z.array(playbookSchema).max(50).catch([]).default([]),
   previewCapabilities: z.array(z.string()).default([]),
 });
