@@ -536,6 +536,13 @@ export async function toggleTaskAction(formData: FormData) {
 export async function createInvitationAction(formData: FormData) {
   const user = await getBusinessUser();
   const accountId = String(formData.get("accountId") || "");
+  // Apply the same assignment rule as editing an account or saving a route.
+  // A rep must not create an invitation for another rep\'s practice.
+  const authorizedAccount = await prisma.account.findFirst({
+    where: { id: accountId, ...accountEditScope(user) },
+    select: { id: true },
+  });
+  if (!authorizedAccount) return { ok: false as const, error: "This office is not assigned to you or is unavailable." };
   const dates = formData.getAll("slotDate").map(String);
   const times = formData.getAll("slotTime").map(String);
   const slots = dates
