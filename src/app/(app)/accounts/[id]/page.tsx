@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { matchingPlaybooks } from "@/lib/domain/outreach-playbooks";
 import { loadReferralIntelligence } from "@/lib/services/referral-intelligence";
 import { RelationshipAssistant } from "@/components/accounts/relationship-assistant";
 import { relationshipIntelligence } from "@/lib/domain/relationship-intelligence";
@@ -50,6 +51,8 @@ export default async function AccountPage({
   const canSeeIntelligence = hasBusinessFeatures(user) && !!(tab === "intelligence" && await prisma.account.findFirst({where:{id,...accountEditScope(user)},select:{id:true}}));
   const intelligence = canSeeIntelligence ? relationshipIntelligence({now:new Date(),lastVisitAt:account.lastVisitAt,visitFrequencyDays:account.visitFrequencyDays,defaultDays:parseOrgSettings((await prisma.organization.findUniqueOrThrow({where:{id:user.organizationId},select:{settings:true}})).settings).staleBriefingDays,interactions:account.interactions,tasks:account.tasks,lunches:account.lunches,contactCount:account.contacts.length}) : null;
   const referral = canSeeIntelligence ? await loadReferralIntelligence(user.organizationId, account.id) : null;
+  const canSeePlaybooks = tab === "overview" && hasBusinessFeatures(user) && !!(await prisma.account.findFirst({where:{id,...accountEditScope(user)},select:{id:true}}));
+  const playbooks = canSeePlaybooks ? matchingPlaybooks(parseOrgSettings((await prisma.organization.findUniqueOrThrow({where:{id:user.organizationId},select:{settings:true}})).settings).outreachPlaybooks,account.specialty,{state:account.state,territoryId:account.territoryId}) : [];
   const directions = account.latitude != null && account.longitude != null
     ? directionsUrl({ lat: account.latitude, lng: account.longitude })
     : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${account.street}, ${account.city}, ${account.state} ${account.zip}`)}`;
@@ -84,6 +87,7 @@ export default async function AccountPage({
             <div className="lg:col-span-2">
               <PrepareVisit organizationId={user.organizationId} userId={user.id} accountId={account.id} timeZone={user.timezone} />
             </div>
+            {playbooks.length>0?<div className="lg:col-span-2 space-y-3"><Card><h2 className="font-semibold text-[#10263E]">Published outreach playbooks</h2><p className="mt-1 text-xs text-slate-500">Matching strategies appear from most geographically specific to national. Open commitments take priority; visit intervals are suggestions only.</p>{playbooks.map((p,i)=><details key={p.id} open={i===0} className="mt-3 rounded-xl border p-3"><summary className="cursor-pointer font-medium">{p.title} · {[p.region,p.state,p.territoryId?"Assigned territory":""].filter(Boolean).join(" / ")||"National"}</summary><p className="mt-2">{p.objective}</p><p className="text-xs text-slate-500">Recommended interval: {p.cadenceDays} days · {p.specialty||"All specialties"}</p>{(["talkingPoints","resources","followUps"] as const).map(k=>p[k].length?<div key={k} className="mt-3"><h3 className="font-medium">{({talkingPoints:"Talking points",resources:"Resources",followUps:"Suggested follow-ups"})[k]}</h3><ul className="list-disc pl-5">{p[k].map((v,j)=><li key={j}>{v}</li>)}</ul></div>:null)}</details>)}</Card></div>:null}
             <div className="space-y-3">
               <Card>
                 <h2 className="font-semibold text-[#10263E]">Office profile</h2>
