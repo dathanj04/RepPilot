@@ -62,6 +62,7 @@ export function evaluateConfirmationLink(input: {
       reason: "This lunch was canceled. The link can no longer confirm it.",
     };
   }
+  if (input.bookingStatus === "CONFIRMED") { return { ok: false, reason: "This lunch is already confirmed." }; }
   if (input.bookingStatus === "COMPLETED") {
     return { ok: false, reason: "This lunch is already complete." };
   }
