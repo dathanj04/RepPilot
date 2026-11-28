@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { territoryPriorities } from "@/lib/domain/territory-priorities";
+import { hasBusinessFeatures } from "@/lib/domain/paid-access";
 import { connection } from "next/server";
 import { requireAppUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -106,6 +108,7 @@ export default async function TodayPage() {
   }
 
   const visits = route?.stops ?? [];
+  const priorities = territoryPriorities(accounts, tasks, hasBusinessFeatures(user) ? lunches : [], now, settings.staleBriefingDays);
 
   return (
     <PageFrame title={greeting} subtitle={briefing} action={<Link className="inline-flex h-11 items-center rounded-xl bg-[#10263E] px-4 text-sm font-medium text-white" href="/map">Open map</Link>}>
@@ -187,6 +190,19 @@ export default async function TodayPage() {
           </div>
         </section>
       </div>
+      <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+        <h2 className="font-semibold text-[#10263E]">Priority accounts</h2>
+        <p className="mt-1 text-sm text-[#66758B]">Suggested next actions across your workspace, based on recorded activity. Not a driving route or referral prediction.</p>
+        {priorities.length === 0 ? <p className="mt-3 text-sm text-slate-500">No priority accounts based on current records.</p> : null}
+        <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+          {priorities.map(item => <li key={item.id} className="rounded-xl border border-slate-200 p-4">
+            <p className="text-xs font-medium text-slate-500">{item.heading}</p>
+            <Link href={`/accounts/${item.id}`} className="mt-1 block font-semibold text-[#10263E] underline">{item.name}</Link>
+            <p className="mt-1 text-sm">{item.detail}</p>
+            <p className="mt-1 text-xs text-slate-500">{item.reason}</p>
+          </li>)}
+        </ul>
+      </section>
       {themes.length > 0 ? <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
         <h2 className="font-semibold text-[#10263E]">This month&apos;s focus</h2>
         <ul className="mt-3 space-y-3">
