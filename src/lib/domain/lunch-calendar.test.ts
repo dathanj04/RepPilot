@@ -23,7 +23,7 @@ describe("manual lunch calendar export", () => {
     expect(ics).toContain("DTEND:20261204T190000Z\r\n");
     expect(ics).toContain("SUMMARY:Educational lunch - Example\\, Family\\; Clinic");
     expect(ics).toContain("LOCATION:123 Main St\\, Plano\\, TX");
-    expect(ics).toContain("office confirmation pending");
+    expect(ics.replace(/\r\n /g, "")).toContain("office confirmation pending");
     expect(ics).toMatch(/END:VCALENDAR\r\n$/);
   });
 
