@@ -3,12 +3,13 @@ import { prisma } from "@/lib/db";
 import { createLunchCalendarIcs } from "@/lib/domain/lunch-calendar";
 import { canEditTeamRecords } from "@/lib/permissions";
 
-export const dynamic = "force-dynamic";
+import { connection } from "next/server";
 
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  await connection();
   const user = await requireBusinessUser();
   const { id } = await params;
   const booking = await prisma.lunchBooking.findFirst({
