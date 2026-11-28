@@ -25,7 +25,7 @@ export function territoryPriorities(accounts: Account[], tasks: Task[], lunches:
     const lunch = lunchMap.get(account.id);
     const action = recommendVisitNextAction({ now, lastVisitAt: account.lastVisitAt, tasks: open,
       upcomingLunch: lunch ? { startsAt: lunch.slotStartsAt, status: lunch.status } : null });
-    const due = Math.min(Infinity, ...open.map(t => t.dueDate?.getTime() ?? Infinity));
+    const due = open.reduce((earliest, task) => Math.min(earliest, task.dueDate?.getTime() ?? Infinity), Infinity);
     const overdue = due < now.getTime();
     const soon = due <= now.getTime() + 2 * 86400000;
     const upcoming = action.evidence.includes("upcoming_lunch");
