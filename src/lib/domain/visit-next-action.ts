@@ -4,6 +4,7 @@
  */
 export type VisitNextActionInput = {
   now: Date;
+  staleDays?: number;
   lastVisitAt: Date | null;
   tasks: Array<{ title: string; dueDate: Date | null }>;
   upcomingLunch: { startsAt: Date; status: string } | null;
@@ -72,7 +73,7 @@ export function recommendVisitNextAction(input: VisitNextActionInput): VisitNext
 
   if (input.lastVisitAt) {
     const elapsed = wholeDays(input.lastVisitAt, input.now);
-    if (elapsed >= 30) {
+    if (elapsed >= (input.staleDays ?? 30)) {
       return {
         heading: "Review this account for a return visit",
         detail: "Check whether another practice visit would support your outreach plan.",
