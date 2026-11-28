@@ -81,6 +81,7 @@ export default async function AccountPage({
                 <h2 className="font-semibold text-[#10263E]">Office profile</h2>
                 <p className="mt-2">Primary contact: {account.contacts.find((contact) => contact.isPrimary)?.name ?? "Not on file"}</p>
                 <p>Last visit: {account.lastVisitAt ? formatDay(account.lastVisitAt, user.timezone) : "Not yet visited"}</p>
+                <p>Visit frequency: {account.visitFrequencyDays == null ? "Workspace default" : `Every ${account.visitFrequencyDays} days`}</p>
                 <p>Next follow-up: {account.nextFollowUpAt ? formatDay(account.nextFollowUpAt, user.timezone) : "None"}</p>
                 <p>Hours: {account.officeHours ?? "Not recorded"}</p>
                 <p>Phone: {account.phone ?? "Not on file"}</p>
