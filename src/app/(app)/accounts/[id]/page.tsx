@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { loadReferralIntelligence } from "@/lib/services/referral-intelligence";
 import { RelationshipAssistant } from "@/components/accounts/relationship-assistant";
 import { relationshipIntelligence } from "@/lib/domain/relationship-intelligence";
 import { parseOrgSettings } from "@/lib/org-settings";
@@ -48,6 +49,7 @@ export default async function AccountPage({
   const tabs = ["overview", "intelligence", "contacts", "history", "notes", "lunches"] as const;
   const canSeeIntelligence = hasBusinessFeatures(user) && !!(tab === "intelligence" && await prisma.account.findFirst({where:{id,...accountEditScope(user)},select:{id:true}}));
   const intelligence = canSeeIntelligence ? relationshipIntelligence({now:new Date(),lastVisitAt:account.lastVisitAt,visitFrequencyDays:account.visitFrequencyDays,defaultDays:parseOrgSettings((await prisma.organization.findUniqueOrThrow({where:{id:user.organizationId},select:{settings:true}})).settings).staleBriefingDays,interactions:account.interactions,tasks:account.tasks,lunches:account.lunches,contactCount:account.contacts.length}) : null;
+  const referral = canSeeIntelligence ? await loadReferralIntelligence(user.organizationId, account.id) : null;
   const directions = account.latitude != null && account.longitude != null
     ? directionsUrl({ lat: account.latitude, lng: account.longitude })
     : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${account.street}, ${account.city}, ${account.state} ${account.zip}`)}`;
@@ -134,7 +136,15 @@ export default async function AccountPage({
           <p className="text-xs text-slate-500">Visit, interaction and lunch counts cover the trailing 90 days; open tasks reflect current status. Counts are organization-wide for this practice.</p>
           <Card><h2 className="font-semibold">Recommended next action</h2><p className="mt-2">{intelligence.recommendation}</p><div className="mt-3 flex gap-3"><Link href="/tasks" className="underline">Review tasks</Link><Link href={`/accounts/${account.id}/check-in`} className="underline">Record visit</Link></div></Card>
           <Card><h2 className="font-semibold">Engagement by activity</h2>{Object.keys(intelligence.activity).length===0?<p className="mt-2 text-slate-500">No qualifying outreach interactions recorded in this period.</p>:<ul className="mt-2 space-y-2">{Object.entries(intelligence.activity).map(([type,count])=><li key={type} className="flex justify-between gap-2"><span className="capitalize">{type.replaceAll("_"," ")}</span><span>{count}</span></li>)}</ul>}</Card>
-          <Card><h2 className="font-semibold">Referral intelligence</h2><p className="mt-2 text-slate-500">Verified referral trends require a configured CRM referral source. No referral estimates are generated from visits or lunches.</p></Card>
+          <Card><h2 className="font-semibold">Referral intelligence</h2>
+          <p className="mt-2 text-sm font-medium">{referral?.status??"Unavailable"}</p>
+          {referral?.status==="Verified"?<>
+            <p className="mt-1 text-xs text-slate-500">Source: {referral.provider} · Last verified {referral.asOf?formatWhen(new Date(referral.asOf),user.timezone):"Unavailable"}</p>
+            <div className="mt-3 grid grid-cols-2 gap-3">{[["Past 30 days",referral.count30],["Previous 30 days",referral.previous30],["Past 90 days",referral.count90],["30-day change",referral.trend]].map(([label,value])=><div key={label} className="rounded-xl border p-3"><p className="text-xl font-semibold">{value??"Unavailable"}</p><p className="text-xs text-slate-500">{label}</p></div>)}</div>
+            <h3 className="mt-4 font-medium">Verified snapshot history</h3><p className="text-xs text-slate-500">Rolling 30-day counts by snapshot date. Overlapping windows must not be added together.</p>
+            <ul className="mt-2 space-y-1">{referral.history.map(h=><li key={h.date} className="flex justify-between"><span>{h.date} UTC</span><span>{h.count30}</span></li>)}</ul>
+          </>:<p className="mt-2 text-slate-500">Referral counts are unavailable until a current, verified snapshot is linked to an approved CRM source.</p>}
+          <p className="mt-2 text-xs text-slate-500">No referral estimates are generated from visits, lunches or CRM opportunities.</p></Card>
         </div>:null}
         {tab === "contacts" ? (
           <div className="space-y-3">
