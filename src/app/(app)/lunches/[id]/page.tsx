@@ -1,4 +1,5 @@
 import {CancelLunchForm} from "@/components/lunches/cancel-form";
+import { recoverOfficeReminderAction } from "@/lib/actions/reminder-recovery";
 import {canEditTeamRecords} from "@/lib/permissions";
 import {cancellationId} from "@/lib/services/lunch-cancellation";
 import type {CancellationDetails} from "@/lib/email/lunch-cancellation";
@@ -138,6 +139,23 @@ export default async function LunchDetailPage({
             <li key={reminder.id}>
               <p className="font-medium capitalize">{reminder.kind.replaceAll("_", " ").toLowerCase()}</p>
               <p className="text-[#66758B]">{reminder.status.toLowerCase()} · {formatWhen(reminder.scheduledFor, lunch.timezone)}</p>
+              {reminder.status === "NEEDS_ATTENTION" && (canEditTeamRecords(user.roleKey) || lunch.representativeId === user.id) ? (
+                <form action={recoverOfficeReminderAction} className="mt-3 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                  <input type="hidden" name="bookingId" value={lunch.id} />
+                  <input type="hidden" name="reminderId" value={reminder.id} />
+                  <label htmlFor={`recipient-${reminder.id}`} className="block text-sm font-semibold text-amber-950">Correct office recipient email</label>
+                  <input id={`recipient-${reminder.id}`} name="recipientEmail" type="email" required
+                    defaultValue={lunch.invitation?.recipientEmail || lunch.account.email || ""}
+                    autoComplete="email" maxLength={254}
+                    className="min-h-11 w-full rounded-lg border border-amber-300 bg-white px-3 text-sm text-slate-950"
+                    placeholder="office@example.com" />
+                  <p className="text-xs leading-5 text-amber-950">
+                    {lunch.invitationId ? "Updates this lunch invitation recipient only." : "Updates this practice account's contact email."}
+                    {" "}The reminder will be requeued; no email is sent by this button.
+                  </p>
+                  <button type="submit" className="min-h-11 rounded-lg bg-[#10263E] px-4 py-2 text-sm font-semibold text-white">Save email & reschedule reminder</button>
+                </form>
+              ) : null}
             </li>
           ))}
         </ol>
