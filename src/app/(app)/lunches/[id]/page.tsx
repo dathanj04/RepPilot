@@ -139,7 +139,10 @@ export default async function LunchDetailPage({
             <li key={reminder.id}>
               <p className="font-medium capitalize">{reminder.kind.replaceAll("_", " ").toLowerCase()}</p>
               <p className="text-[#66758B]">{reminder.status.toLowerCase()} · {formatWhen(reminder.scheduledFor, lunch.timezone)}</p>
-              {reminder.status === "NEEDS_ATTENTION" && (canEditTeamRecords(user.roleKey) || lunch.representativeId === user.id) ? (
+              {reminder.status === "NEEDS_ATTENTION" && lunch.slotStartsAt.getTime() <= Date.now() + 15 * 60_000 ? (
+                <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-950">This lunch has passed or is too close to start. Historical reminders cannot be re-sent.</p>
+              ) : null}
+              {reminder.status === "NEEDS_ATTENTION" && lunch.slotStartsAt.getTime() > Date.now() + 15 * 60_000 && ["SCHEDULED", "CONFIRMED"].includes(lunch.status) && (canEditTeamRecords(user.roleKey) || lunch.representativeId === user.id) ? (
                 <form action={recoverOfficeReminderAction} className="mt-3 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
                   <input type="hidden" name="bookingId" value={lunch.id} />
                   <input type="hidden" name="reminderId" value={reminder.id} />
