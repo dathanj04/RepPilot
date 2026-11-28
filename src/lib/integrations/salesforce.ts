@@ -28,11 +28,12 @@ export async function readSalesforceAccounts(credential:{instance:string;accessT
  const origin=salesforceInstance(credential.instance);
  const url=new URL("/services/data/v65.0/query",origin);
  if(cursor){if(!/^\/services\/data\/v65\.0\/query\/[A-Za-z0-9_-]{1,200}$/.test(cursor))throw Error("Invalid query cursor.");url.pathname=cursor;}
- else url.searchParams.set("q","SELECT Id, Name, BillingCity, BillingState, Website FROM Account ORDER BY Id");
+ else url.searchParams.set("q","SELECT Id, Name, BillingCity, BillingState, Website, IsPersonAccount FROM Account WHERE IsPersonAccount = false ORDER BY Id");
  const response=await request(url,{headers:{Authorization:"Bearer "+credential.accessToken,"Sforce-Query-Options":"batchSize=200"},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(10000)});
+ if(response.status===401)throw new SalesforceSessionExpired();
  if(!response.ok)throw Error("Salesforce account read unavailable.");
  const data=resultSchema.parse(await response.json());
- return {accounts:data.records.map(a=>({id:a.Id,name:a.Name,city:a.BillingCity??"",state:a.BillingState??"",website:a.Website??""})),next:data.done?null:data.nextRecordsUrl??null};
+ return {accounts:data.records.filter(a=>a.IsPersonAccount===false).map(a=>({id:a.Id,name:a.Name,city:a.BillingCity??"",state:a.BillingState??"",website:a.Website??""})),next:data.done?null:data.nextRecordsUrl??null};
 }
 
 export class SalesforceSessionExpired extends Error {}
