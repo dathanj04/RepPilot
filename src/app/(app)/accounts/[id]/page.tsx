@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FollowUpComposer } from "@/components/accounts/follow-up-composer";
 import { matchingPlaybooks } from "@/lib/domain/outreach-playbooks";
 import { loadReferralIntelligence } from "@/lib/services/referral-intelligence";
 import { RelationshipAssistant } from "@/components/accounts/relationship-assistant";
@@ -112,7 +113,7 @@ export default async function AccountPage({
             </div>
             <div className="space-y-3">
               <BriefButton accountId={account.id} load={accountBriefAction} />
-              <DraftButton accountId={account.id} />
+              {canSeePlaybooks?<FollowUpComposer key={account.id} accountId={account.id}/>:<DraftButton accountId={account.id}/>}
               <Card>
                 <h2 className="font-semibold text-[#10263E]">Recent history</h2>
                 {account.interactions.length === 0 ? <p className="mt-2 text-[#66758B]">No visits yet.</p> : null}
