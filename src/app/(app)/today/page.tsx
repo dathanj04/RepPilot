@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { effectiveVisitFrequency } from "@/lib/domain/visit-frequency";
 import { territoryPriorities } from "@/lib/domain/territory-priorities";
 import { hasBusinessFeatures } from "@/lib/domain/paid-access";
 import { accountEditScope } from "@/lib/permissions";
@@ -65,7 +66,7 @@ export default async function TodayPage() {
   const pendingConfirmations = lunches.filter((lunch) => lunch.status === "SCHEDULED" || lunch.status === "CHANGE_REQUESTED");
   const staleAccounts = accounts.filter((account) => {
     if (!account.lastVisitAt) return true;
-    return (now.getTime() - account.lastVisitAt.getTime()) / 86400000 >= settings.staleBriefingDays;
+    return (now.getTime() - account.lastVisitAt.getTime()) / 86400000 >= effectiveVisitFrequency(account.visitFrequencyDays, settings.staleBriefingDays);
   }).length;
   const todaysVisits = lunches.filter((lunch) => lunch.slotStartsAt < week).length + (route?.stops.length ?? 0);
   const calculated = buildDailyBriefing({
@@ -117,7 +118,7 @@ export default async function TodayPage() {
         <MetricCard label="Visits planned" value={String(visits.length)} hint="Saved route stops" />
         <MetricCard label="Lunches scheduled" value={String(lunches.length)} hint="Upcoming appointments" />
         <MetricCard label="Pending confirmations" value={String(pendingConfirmations.length)} hint="Awaiting a response" />
-        <MetricCard label="Follow-ups due" value={String(dueToday.length)} hint={`${staleAccounts} offices quiet for ${settings.staleBriefingDays} days`} />
+        <MetricCard label="Follow-ups due" value={String(dueToday.length)} hint={`${staleAccounts} offices due for visit review`} />
       </div>
       <div className="mt-6 grid items-start gap-4 lg:grid-cols-3">
         <section className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-1">
