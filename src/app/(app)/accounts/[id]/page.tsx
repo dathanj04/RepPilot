@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { predictiveOutreach } from "@/lib/domain/predictive-outreach";
 import { FollowUpComposer } from "@/components/accounts/follow-up-composer";
 import { matchingPlaybooks } from "@/lib/domain/outreach-playbooks";
 import { loadReferralIntelligence } from "@/lib/services/referral-intelligence";
@@ -51,6 +52,7 @@ export default async function AccountPage({
   const tabs = ["overview", "intelligence", "contacts", "history", "notes", "lunches"] as const;
   const canSeeIntelligence = hasBusinessFeatures(user) && !!(tab === "intelligence" && await prisma.account.findFirst({where:{id,...accountEditScope(user)},select:{id:true}}));
   const intelligence = canSeeIntelligence ? relationshipIntelligence({now:new Date(),lastVisitAt:account.lastVisitAt,visitFrequencyDays:account.visitFrequencyDays,defaultDays:parseOrgSettings((await prisma.organization.findUniqueOrThrow({where:{id:user.organizationId},select:{settings:true}})).settings).staleBriefingDays,interactions:account.interactions,tasks:account.tasks,lunches:account.lunches,contactCount:account.contacts.length}) : null;
+  const predictive = canSeeIntelligence && account.status==="ACTIVE" ? predictiveOutreach({accounts:[account],interactions:account.interactions,tasks:account.tasks.filter(t=>t.ownerId===user.id),lunches:account.lunches.filter(l=>l.representativeId===user.id),now:new Date(),defaultDays:intelligence?.interval??30})[0] : null;
   const referral = canSeeIntelligence ? await loadReferralIntelligence(user.organizationId, account.id) : null;
   const canSeePlaybooks = tab === "overview" && hasBusinessFeatures(user) && !!(await prisma.account.findFirst({where:{id,...accountEditScope(user)},select:{id:true}}));
   const playbooks = canSeePlaybooks ? matchingPlaybooks(parseOrgSettings((await prisma.organization.findUniqueOrThrow({where:{id:user.organizationId},select:{settings:true}})).settings).outreachPlaybooks,account.specialty,{state:account.state,territoryId:account.territoryId}) : [];
@@ -130,6 +132,7 @@ export default async function AccountPage({
             </div>
           </div>
         ) : null}
+        {tab === "intelligence" && predictive?<section className="mb-4 rounded-xl border bg-white p-4"><h2 className="font-semibold">Outreach priority · {predictive.priority}</h2><p className="mt-2 text-sm">{predictive.action}</p><p className="mt-2 text-sm">Recorded engagements: {predictive.recent} recent 30 days / {predictive.previous} prior 30 days.</p><ul className="mt-2 list-disc pl-5 text-xs text-slate-500">{predictive.signals.map(s=><li key={s.code}>{s.reason}</li>)}</ul><p className="mt-2 text-xs text-slate-500">Activity-based signals, not predicted referral volume.</p></section>:null}
         {tab === "intelligence" && !hasBusinessFeatures(user) ? <p className="rounded-xl bg-white p-4 text-sm">{BUSINESS_UPGRADE} <Link href="/billing?upgrade=business" className="underline">View plans</Link></p>:null}
         {tab === "intelligence" && hasBusinessFeatures(user) && !intelligence ? <p className="text-sm">Relationship intelligence is available for accounts you can manage.</p>:null}
         {tab === "intelligence" && intelligence ? <div className="space-y-4">
