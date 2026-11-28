@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { OrganizationSettingsForm } from "@/components/settings-form";
 import { hasBusinessCompliance } from "@/lib/compliance-access";
 import { COMPLIANCE_UPGRADE } from "@/lib/domain/compliance-access";
@@ -49,6 +50,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   return (
     <div className="mx-auto max-w-3xl space-y-5 px-4 py-5">
       <h1 className="text-2xl font-semibold">Organization</h1>
+      <Link href="/admin/integrations" className="inline-flex rounded-xl bg-[#10263E] px-4 py-2 text-sm text-white">CRM integration hub</Link>
       {notice ? <p className="rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-slate-200">{notice}</p> : null}
       {canManageOrg(user.roleKey) ? (
         <OrganizationSettingsForm>
@@ -111,6 +113,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       </section>
       <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
         <h2 className="font-semibold">Integrations</h2>
+        {canManageOrg(user.roleKey)?<Link href="/admin/hubspot" className="mt-2 inline-flex h-11 items-center rounded-xl bg-[#10263E] px-4 text-sm text-white">Manage HubSpot connection</Link>:null}
+        {canManageOrg(user.roleKey)?<Link href="/admin/salesforce" className="mt-2 ml-2 inline-flex h-11 items-center rounded-xl bg-[#10263E] px-4 text-sm text-white">Manage Salesforce connection</Link>:null}
         <ul className="mt-2 space-y-2 text-sm">
           {integrations.map(([name, live, detail]) => (
             <li key={String(name)}>

@@ -26,7 +26,7 @@ function toPlan(d:Draft):RoutePlanning {
   return planningSchema.parse({version:1,name:d.name,departure:new Date(d.departure).toISOString(),workEnd:new Date(d.workEnd).toISOString(),breakStart:d.breakStart?new Date(d.breakStart).toISOString():null,breakEnd:d.breakEnd?new Date(d.breakEnd).toISOString():null,start:d.start,end:d.end,stops:d.stops});
 }
 
-export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,requestedRoute,addAccountId,businessAccess=true}:{businessAccess?:boolean;userId:string;timezone:string;workStart:string;workEnd:string;offices:PlannerOffice[];routes:Saved[];requestedRoute:string|null;addAccountId:string|null}) {
+export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,requestedRoute,addAccountId,priorityAccountIds=[],businessAccess=true}:{businessAccess?:boolean;userId:string;timezone:string;workStart:string;workEnd:string;offices:PlannerOffice[];routes:Saved[];requestedRoute:string|null;addAccountId:string|null;priorityAccountIds?:string[]}) {
   const today=local(new Date().toISOString()).slice(0,10);
   const blank=():Draft=>({id:null,updatedAt:null,name:"My route",departure:today+"T"+workStart,workEnd:today+"T"+workEnd,breakStart:"",breakEnd:"",start:null,end:null,stops:[]});
   const [draft,setDraft]=useState<Draft>(blank);
@@ -98,6 +98,13 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
   function open(r:Saved){revision.current++;setDraft(fromSaved(r));setRoad(r.planning?.road??null);setSavedClean(true);setTab("current");setMessage("");}
   async function calendar(){if(!draft.id||!savedClean){setMessage("Save your latest route changes first.");return;}setBusy(true);try{const r=await planningToCalendarAction(draft.id);setMessage("error"in r?r.error:"Visits added to your RepPilot calendar. Existing lunch events were preserved.");}catch{setMessage("Calendar could not be updated.");}finally{setBusy(false);}}
   async function geocode(){setBusy(true);try{const r=await geocodeRoutePointAction(address);if("error"in r)setMessage(r.error);else add(r.point);}catch{setMessage("Address search failed.");}finally{setBusy(false);}}
+  function addPriorities(){
+    const available = priorityAccountIds.flatMap(id => { const office=offices.find(o=>o.id===id); const p=office?point(office):null; return p?[p]:[]; });
+    const additions = available.filter(p=>!draft.stops.some(s=>s.accountId===p.accountId||s.key===p.key)).slice(0,Math.max(0,20-draft.stops.length)).map(stop);
+    if(!additions.length){setMessage("No new routable priority accounts fit this draft. Check account coordinates or route capacity.");return;}
+    update({...draft,start:draft.start??additions[0],stops:[...draft.stops,...additions]});
+    setMessage("Added "+additions.length+" priority visits to your draft. Existing stops and fixed appointments were kept. Review before saving or optimizing."+(available.length<priorityAccountIds.length?" Some priority accounts need map coordinates.":""));
+  }
   function suggest(){
     const ordered=offices.filter(o=>point(o)).sort((a,b)=>{
       const score=(o:PlannerOffice)=>(o.nextFollowUp&&Date.parse(o.nextFollowUp)<Date.now()?1000:0)+o.tasks.length*20+(o.lastVisit?Math.min(180,(Date.now()-Date.parse(o.lastVisit))/86400000):180);
@@ -146,6 +153,7 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
           <label className="block text-xs">Lunch starts<input type="datetime-local" className={field} value={draft.breakStart} onChange={e=>update({...draft,breakStart:e.target.value})}/></label><label className="block text-xs">Lunch ends<input type="datetime-local" className={field} value={draft.breakEnd} onChange={e=>update({...draft,breakEnd:e.target.value})}/></label></div>
         </details>
       </section>
+      {priorityAccountIds.length>0?<section className="mb-3 rounded-xl border border-slate-200 bg-white p-3"><p className="text-sm font-semibold">Priority route candidates</p><ul className="mt-2 space-y-1 text-xs text-slate-600">{priorityAccountIds.map(id=>{const office=offices.find(o=>o.id===id);return office?<li key={id}>{office.name}{!point(office)?" · needs coordinates":draft.stops.some(s=>s.accountId===id)?" · already in draft":""}</li>:null;})}</ul><button className={button+" mt-3 w-full"} disabled={busy||!ready} onClick={addPriorities}>Add priority visits to draft</button></section>:null}
       <button className={button+" mb-4 w-full"} disabled={busy} onClick={suggest}><Sparkles className="size-4"/>Suggest My Route</button>
       <ol className="space-y-3" aria-label="Route stops">{draft.stops.map((s,i)=>{
         const o=offices.find(o=>o.id===s.accountId),timing=road?.timings.find(t=>t.key===s.key);

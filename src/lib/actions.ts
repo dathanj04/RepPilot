@@ -18,6 +18,7 @@ import { decideCateringApproval, recordCateringHandoff, recordCateringOrder, req
 import { receiptFileAllowed } from "./domain/catering";
 import { extractCheckIn } from "./ai/gemini";
 import { buildAccountBrief, draftFollowUpEmail } from "./domain/briefing";
+import { parseVisitFrequency, effectiveVisitFrequency } from "./domain/visit-frequency";
 import { recommendVisitNextAction } from "./domain/visit-next-action";
 import { hasBusinessCompliance } from "./compliance-access";
 import { renderInvitationEmail } from "./email/templates";
@@ -123,6 +124,9 @@ export async function saveAccountAction(formData: FormData) {
   if (id && !(await prisma.account.findFirst({ where: { id, ...accountEditScope(user) } }))) {
     redirect("/accounts?notice=You cannot edit this practice.");
   }
+  let visitFrequencyDays: number | null | undefined;
+  try { visitFrequencyDays = parseVisitFrequency(formData.get("visitFrequencyDays")); }
+  catch { redirect((id ? `/accounts/${id}/edit` : "/accounts/new") + "?notice=Enter%20a%20whole%20number%20of%20days%20from%201%20to%20365."); }
   const websiteInput = String(formData.get("website") || "").trim();
   const website = safeWebsiteUrl(websiteInput);
   if (websiteInput && !website) redirect("/accounts?notice=Use an absolute http or https website URL.");
@@ -140,6 +144,7 @@ export async function saveAccountAction(formData: FormData) {
     officeHours: String(formData.get("officeHours") || "").trim() || null,
     generalNotes: String(formData.get("generalNotes") || "").trim() || null,
     providerCount: Number(formData.get("providerCount") || 1),
+    ...(visitFrequencyDays !== undefined ? { visitFrequencyDays } : {}),
     latitude: formData.get("latitude") ? Number(formData.get("latitude")) : null,
     longitude: formData.get("longitude") ? Number(formData.get("longitude")) : null,
   };
@@ -478,7 +483,9 @@ export async function accountBriefAction(accountId: string) {
   });
   if (!account) return { error: "That office was not found." };
   const last = account.interactions[0];
+  const org = await prisma.organization.findUniqueOrThrow({ where: { id: user.organizationId } });
   const recommendation = recommendVisitNextAction({
+    staleDays: effectiveVisitFrequency(account.visitFrequencyDays, parseOrgSettings(org.settings).staleBriefingDays),
     now: new Date(),
     lastVisitAt: last?.occurredAt ?? account.lastVisitAt,
     tasks: account.tasks.map(task => ({ title: task.title, dueDate: task.dueDate })),

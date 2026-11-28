@@ -8,10 +8,20 @@ import { validSearchArea, type SearchArea } from "./search-area";
 import type { LatLng } from "../domain/distance";
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
-type Result = { type?: string; title?: string; position?: { coordinates?: number[] }; address?: { houseNumber?: string; street?: string; municipality?: string; countrySubdivisionCodeIso?: string; postalCode?: string; countryCodeIso2?: string } };
+type Result = { contacts?: unknown; openingHours?: unknown; poiTypes?: unknown; type?: string; title?: string; position?: { coordinates?: number[] }; address?: { houseNumber?: string; street?: string; municipality?: string; countrySubdivisionCodeIso?: string; postalCode?: string; countryCodeIso2?: string } };
 function point(result: Result): LatLng | null {
   const [lng, lat] = result.position?.coordinates ?? [];
   return typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
+function preview(result:Result):NonNullable<PlaceCandidate["preview"]>{
+ const objects=(value:unknown)=>Array.isArray(value)?value.filter((x):x is Record<string,unknown>=>!!x&&typeof x==="object").slice(0,30):[];
+ const strings=(value:unknown)=>Array.isArray(value)?value.filter((x):x is string=>typeof x==="string").map(x=>x.trim()).filter(x=>x.length>0&&x.length<=500).slice(0,10):[];
+ const contacts=objects(result.contacts);
+ const phones=[...new Set(contacts.flatMap(c=>strings(c.phones)))].filter(p=>/^[+0-9().\s-]{7,40}$/.test(p)).slice(0,5);
+ const websites=[...new Set(contacts.flatMap(c=>strings(c.websites)))].flatMap(w=>{try{const u=new URL(w);return ["http:","https:"].includes(u.protocol)&&!u.username&&!u.password?[u.href]:[];}catch{return [];}}).slice(0,5);
+ const categories=objects(result.poiTypes).flatMap(c=>typeof c.name==="string"?[c.name.slice(0,100)]:[]).slice(0,8);
+ const hours=objects(result.openingHours).flatMap(h=>typeof h.date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(h.date)?[{date:h.date,ranges:objects(h.timeRanges).flatMap(t=>typeof t.start==="string"&&typeof t.end==="string"&&/^\d{2}:\d{2}$/.test(t.start)&&/^\d{2}:\d{2}$/.test(t.end)?[t.start+"–"+t.end]:[])}]:[]).filter(h=>h.ranges.length).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,7);
+ return {source:"TomTom",phones,websites,categories,hours};
 }
 export function parseTomtomPlaces(body: unknown): PlaceCandidate[] {
   const results = (body as { results?: Result[] } | null)?.results;
@@ -22,7 +32,7 @@ export function parseTomtomPlaces(body: unknown): PlaceCandidate[] {
     if (!p || !a || a.countryCodeIso2 !== "US" || !result.title || !a.houseNumber || !a.street || !a.municipality || !a.postalCode || !a.countrySubdivisionCodeIso) return [];
     const state = a.countrySubdivisionCodeIso.replace(/^US-/, "");
     if (!/^[A-Z]{2}$/.test(state)) return [];
-    return [{ name: result.title, street: `${a.houseNumber} ${a.street}`, city: a.municipality, state, zip: a.postalCode, ...p }];
+    return [{ name: result.title, street: `${a.houseNumber} ${a.street}`, city: a.municipality, state, zip: a.postalCode, ...p, preview:preview(result) }];
   });
   return [...new Map(candidates.map(place => [discoveryKey(place), place])).values()].slice(0, 100);
 }
@@ -56,7 +66,7 @@ export async function geocodeAddress(address: string, fetchImpl: FetchLike = fet
   return location ? { status: "ok", value: location } : { status: "not_found" };
 }
 export async function searchPlaces(input: { query: string; bias: LatLng | null; area?: SearchArea | null }, fetchImpl: FetchLike = fetch): Promise<MapsCallResult<PlaceCandidate[]>> {
-  const result = await call("maps/orbis/places/discover", "3", fetchImpl, { query: discoveryQuery(input.query), maxResults: 100, filters: { types: ["poi"], countryCodesIso2: ["US"], ...(validSearchArea(input.area) ? { geometry: { type: "rectangle", coordinates: [input.area.west, input.area.south, input.area.east, input.area.north] } } : {}) }, ...(input.bias ? { origin: { type: "point", coordinates: [input.bias.lng, input.bias.lat] }, preferences: { geometry: { type: "point", coordinates: [input.bias.lng, input.bias.lat] } } } : {}) }, "results(type,title,position,address)");
+  const result = await call("maps/orbis/places/discover", "3", fetchImpl, { query: discoveryQuery(input.query), maxResults: 100, filters: { types: ["poi"], countryCodesIso2: ["US"], ...(validSearchArea(input.area) ? { geometry: { type: "rectangle", coordinates: [input.area.west, input.area.south, input.area.east, input.area.north] } } : {}) }, ...(input.bias ? { origin: { type: "point", coordinates: [input.bias.lng, input.bias.lat] }, preferences: { geometry: { type: "point", coordinates: [input.bias.lng, input.bias.lat] } } } : {}) }, "results(type,title,position,address,contacts,openingHours,poiTypes)");
   return result.status === "ok" ? { status: "ok", value: parseTomtomPlaces(result.value) } : result;
 }
 export async function computeDrive(points: LatLng[], fetchImpl: FetchLike = fetch): Promise<MapsCallResult<DrivePlan>> {
