@@ -1,5 +1,5 @@
 type Task = {id:string;title:string;dueDate:Date|null;accountId:string|null};
-type Appointment = {id:string;accountId:string;name:string;startsAt:Date;endsAt:Date;kind:"lunch"|"meeting"};
+type Appointment = {id:string;accountId:string|null;name:string;startsAt:Date;endsAt:Date;kind:"lunch"|"meeting"};
 type Priority = {id:string;name:string;heading:string;detail:string;rank:number};
 type Theme = {id:string;title:string};
 export function dailyOutreach(input:{now:Date;dayStart:Date;dayEnd:Date;tasks:Task[];appointments:Appointment[];priorities:Priority[];themes:Theme[];routeAccountIds:string[]}) {
@@ -13,7 +13,7 @@ export function dailyOutreach(input:{now:Date;dayStart:Date;dayEnd:Date;tasks:Ta
 }
 export const OUTREACH_FOCUS = ["Protect scheduled appointments","Complete due follow-ups","Review suggested visits","Review monthly outreach themes"] as const;
 export function availableFocus(plan:ReturnType<typeof dailyOutreach>):string[] {
- return [plan.appointments.length||plan.routeCount?OUTREACH_FOCUS[0]:null,plan.dueCount?OUTREACH_FOCUS[1]:null,plan.candidates.length?OUTREACH_FOCUS[2]:null,plan.themes.length?OUTREACH_FOCUS[3]:null].filter((v):v is NonNullable<typeof v>=>v!==null);
+ return [(plan.appointments.length||plan.routeCount)?OUTREACH_FOCUS[0]:null,plan.dueCount?OUTREACH_FOCUS[1]:null,plan.candidates.length?OUTREACH_FOCUS[2]:null,plan.themes.length?OUTREACH_FOCUS[3]:null].filter((v):v is NonNullable<typeof v>=>v!==null);
 }
 export function validateFocus(value:unknown,allowed:string[]):string|null {
  if(!value||typeof value!=="object"||!("focus" in value)||typeof value.focus!=="string"||!allowed.includes(value.focus))return null;
