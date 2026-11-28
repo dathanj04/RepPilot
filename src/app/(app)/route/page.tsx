@@ -1,3 +1,4 @@
+import { territoryPriorities } from "@/lib/domain/territory-priorities";
 import {hasBusinessFeatures} from "@/lib/domain/paid-access";
 import { connection } from "next/server";
 import { requireAppUser } from "@/lib/auth";
@@ -10,7 +11,7 @@ import { parseOrgSettings } from "@/lib/org-settings";
 export const instant = false;
 export const metadata = { title: "Routes" };
 
-export default async function RoutePage({ searchParams }: { searchParams: Promise<{ route?: string; add?: string }> }) {
+export default async function RoutePage({ searchParams }: { searchParams: Promise<{ route?: string; add?: string; priorities?: string }> }) {
   await connection();
   const user = await requireAppUser();
   const selected = await searchParams;
@@ -25,13 +26,19 @@ export default async function RoutePage({ searchParams }: { searchParams: Promis
     prisma.organization.findUniqueOrThrow({where:{id:user.organizationId}}),
   ]);
   const settings = parseOrgSettings(org.settings);
+  const now = new Date();
+  const [priorityTasks, priorityLunches] = selected.priorities === "1" ? await Promise.all([
+    prisma.followUpTask.findMany({where:{organizationId:user.organizationId,ownerId:user.id,status:"OPEN"},select:{accountId:true,title:true,dueDate:true}}),
+    hasBusinessFeatures(user) ? prisma.lunchBooking.findMany({where:{organizationId:user.organizationId,representativeId:user.id,status:{in:["SCHEDULED","CONFIRMED"]},slotStartsAt:{gt:now}},select:{accountId:true,slotStartsAt:true,status:true}}) : Promise.resolve([]),
+  ]) : [[],[]];
+  const priorityAccountIds = selected.priorities === "1" ? territoryPriorities(accounts,priorityTasks,priorityLunches,now,settings.staleBriefingDays).map(a=>a.id) : [];
   const offices = accounts.map(a => {
     const snapshot=a.referralSnapshots[0], brief=a.visitBriefs[0]?.payload as {referralInsight?:string;talkingPoints?:string[]} | undefined;
     return {id:a.id,name:a.name,address:[a.street,a.city,a.state,a.zip].join(", "),lat:a.latitude,lng:a.longitude,lastVisit:a.lastVisitAt?.toISOString()??null,nextFollowUp:a.nextFollowUpAt?.toISOString()??null,
       lastReferral:snapshot?.lastReferralAt?.toISOString()??null,crm:snapshot ? (snapshot.syncStatus+" · "+(snapshot.count30??"Unknown")+" referrals in 30 days · synced "+snapshot.syncedAt.toISOString()) : "No verified CRM activity available.",
       tasks:a.tasks.map(t=>t.title),topic:a.interactions[0]?.visitDetail?.nextTopic || brief?.talkingPoints?.[0] || null};
   });
-  return <RoutePlanner businessAccess={hasBusinessFeatures(user)} userId={user.id} timezone={user.timezone} workEnd={settings.workdayEnd} workStart={settings.workdayStart} offices={offices} requestedRoute={selected.route??null} addAccountId={selected.add??null} routes={routes.map(r=>({
+  return <RoutePlanner businessAccess={hasBusinessFeatures(user)} userId={user.id} timezone={user.timezone} workEnd={settings.workdayEnd} workStart={settings.workdayStart} offices={offices} requestedRoute={selected.route??null} addAccountId={selected.add??null} priorityAccountIds={priorityAccountIds} routes={routes.map(r=>({
     id:r.id,updatedAt:r.updatedAt.toISOString(),name:readPlanning(r.planning)?.name||r.summary||"Saved route",date:r.routeDate.toISOString(),
     planning:readPlanning(r.planning),legacy:r.stops.map(s=>({accountId:s.accountId,name:s.account.name,address:[s.account.street,s.account.city,s.account.state,s.account.zip].join(", "),lat:s.account.latitude,lng:s.account.longitude})),
   }))} />;
