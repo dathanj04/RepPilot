@@ -1,3 +1,4 @@
+import { predictiveOutreach } from "@/lib/domain/predictive-outreach";
 import { territoryPriorities } from "@/lib/domain/territory-priorities";
 import {hasBusinessFeatures} from "@/lib/domain/paid-access";
 import { connection } from "next/server";
@@ -31,7 +32,8 @@ export default async function RoutePage({ searchParams }: { searchParams: Promis
     prisma.followUpTask.findMany({where:{organizationId:user.organizationId,ownerId:user.id,status:"OPEN"},select:{accountId:true,title:true,dueDate:true}}),
     hasBusinessFeatures(user) ? prisma.lunchBooking.findMany({where:{organizationId:user.organizationId,representativeId:user.id,status:{in:["SCHEDULED","CONFIRMED"]},slotStartsAt:{gt:now}},select:{accountId:true,slotStartsAt:true,status:true}}) : Promise.resolve([]),
   ]) : [[],[]];
-  const priorityAccountIds = selected.priorities === "1" ? territoryPriorities(accounts,priorityTasks,priorityLunches,now,settings.staleBriefingDays).map(a=>a.id) : [];
+  const predictiveIds = selected.priorities==="predictive" && hasBusinessFeatures(user) ? predictiveOutreach({accounts,now,defaultDays:settings.staleBriefingDays,tasks:await prisma.followUpTask.findMany({where:{organizationId:user.organizationId,ownerId:user.id,status:"OPEN"},select:{accountId:true,dueDate:true}}),lunches:await prisma.lunchBooking.findMany({where:{organizationId:user.organizationId,representativeId:user.id,status:{in:["CONFIRMED","SCHEDULED"]},slotStartsAt:{gt:now}},select:{accountId:true,slotStartsAt:true,status:true}}),interactions:await prisma.accountInteraction.findMany({where:{organizationId:user.organizationId,accountId:{in:accounts.map(a=>a.id)},occurredAt:{gte:new Date(+now-60*86400000),lte:now}},select:{accountId:true,type:true,outcome:true,occurredAt:true}})}).filter(a=>a.signals.some(s=>s.code==="cadence"||s.code==="intro")&&!a.signals.some(s=>["overdue","due_soon","lunch"].includes(s.code))).slice(0,5).map(a=>a.id):[];
+  const priorityAccountIds = selected.priorities === "1" ? territoryPriorities(accounts,priorityTasks,priorityLunches,now,settings.staleBriefingDays).map(a=>a.id) : predictiveIds;
   const offices = accounts.map(a => {
     const snapshot=a.referralSnapshots[0], brief=a.visitBriefs[0]?.payload as {referralInsight?:string;talkingPoints?:string[]} | undefined;
     return {id:a.id,name:a.name,address:[a.street,a.city,a.state,a.zip].join(", "),lat:a.latitude,lng:a.longitude,lastVisit:a.lastVisitAt?.toISOString()??null,nextFollowUp:a.nextFollowUpAt?.toISOString()??null,
