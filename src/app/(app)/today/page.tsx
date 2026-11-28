@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { predictiveOutreach } from "@/lib/domain/predictive-outreach";
+import { matchingPlaybooks } from "@/lib/domain/outreach-playbooks";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { dailyOutreach, availableFocus, validateFocus } from "@/lib/domain/daily-outreach";
 import { modelJson } from "@/lib/ai/provider";
@@ -117,6 +119,8 @@ export default async function TodayPage() {
   const priorities = territoryPriorities(accounts, tasks, hasBusinessFeatures(user) ? lunches : [], now, settings.staleBriefingDays);
 
   const business = hasBusinessFeatures(user);
+  const predictive = business ? predictiveOutreach({accounts, tasks, lunches, now, defaultDays:settings.staleBriefingDays, interactions:await prisma.accountInteraction.findMany({where:{organizationId:user.organizationId,accountId:{in:accounts.map(a=>a.id)},occurredAt:{gte:new Date(+now-60*86400000),lte:now}},select:{accountId:true,occurredAt:true,type:true,outcome:true}})}) : [];
+  const predictiveAccounts = new Map(accounts.map(a=>[a.id,a]));
   const [todayMeetings,todayLunches] = business ? await Promise.all([
     prisma.meeting.findMany({where:{organizationId:user.organizationId,userId:user.id,status:"CONFIRMED",startsAt:{lt:end},endsAt:{gt:now}},select:{id:true,accountId:true,startsAt:true,endsAt:true}}),
     prisma.lunchBooking.findMany({where:{organizationId:user.organizationId,representativeId:user.id,status:{in:["SCHEDULED","CONFIRMED"]},slotStartsAt:{lt:end},slotEndsAt:{gt:now}},include:{account:true}}),
@@ -151,6 +155,7 @@ export default async function TodayPage() {
           <div><h3 className="text-sm font-semibold">Monthly focus</h3><ul className="mt-2 space-y-1 text-sm">{plan.themes.map(t=><li key={t.id}>{t.title}</li>)}</ul>{!plan.themes.length?<p className="text-xs text-slate-500">No current themes assigned.</p>:null}</div>
         </div>
       </section>
+      {business?<section className="mt-6 rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold text-[#10263E]">Intelligent outreach priorities</h2><p className="mt-1 text-xs text-slate-500">Record-based recommendations, not referral predictions. Review scheduled commitments before planning visits.</p><ul className="mt-3 grid gap-3 sm:grid-cols-2">{predictive.slice(0,8).map(item=>{const a=predictiveAccounts.get(item.id);const playbook=a?matchingPlaybooks(settings.outreachPlaybooks,a.specialty,{state:a.state,territoryId:a.territoryId})[0]:null;return <li key={item.id} className="rounded-xl border p-3"><div className="flex flex-wrap justify-between gap-2"><Link href={`/accounts/${item.id}?tab=intelligence`} className="font-medium underline">{item.name}</Link><span className="text-xs capitalize">{item.priority}</span></div><p className="mt-2 text-sm">{item.action}</p><ul className="mt-1 list-disc pl-4 text-xs text-slate-500">{item.signals.map(signal=><li key={signal.code}>{signal.reason}</li>)}</ul>{playbook?<p className="mt-2 text-xs">Published playbook: {playbook.title}</p>:null}</li>;})}</ul>{!predictive.length?<p className="mt-3 text-sm text-slate-500">No priority signals in accessible active practices.</p>:null}<p className="mt-3 text-xs text-slate-500">Showing up to eight practices from {predictive.length} with recorded priority signals.</p></section>:null}
       <div className="mt-6 grid items-start gap-4 lg:grid-cols-3">
         <section className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-1">
           <p className="text-xs font-medium tracking-wide text-slate-500">Next stop</p>
