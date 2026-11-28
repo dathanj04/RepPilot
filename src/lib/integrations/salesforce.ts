@@ -22,7 +22,7 @@ export async function exchangeSalesforce(grant:{code:string;redirectUri:string;v
  if(!refreshToken)throw Error("Refresh permission required.");
  return {accessToken:data.access_token,refreshToken,instance:salesforceInstance(data.instance_url)};
 }
-const accountSchema=z.object({Id:z.string().regex(/^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/),Name:z.string(),BillingCity:z.string().nullable().optional(),BillingState:z.string().nullable().optional(),Website:z.string().nullable().optional()});
+const accountSchema=z.object({IsPersonAccount:z.boolean().optional(),Id:z.string().regex(/^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/),Name:z.string(),BillingCity:z.string().nullable().optional(),BillingState:z.string().nullable().optional(),Website:z.string().nullable().optional(),BillingStreet:z.string().nullable().optional(),BillingPostalCode:z.string().nullable().optional()});
 const resultSchema=z.object({records:z.array(accountSchema),done:z.boolean(),nextRecordsUrl:z.string().optional()});
 export async function readSalesforceAccounts(credential:{instance:string;accessToken:string},cursor?:string,request:typeof fetch=fetch){
  const origin=salesforceInstance(credential.instance);
@@ -33,4 +33,17 @@ export async function readSalesforceAccounts(credential:{instance:string;accessT
  if(!response.ok)throw Error("Salesforce account read unavailable.");
  const data=resultSchema.parse(await response.json());
  return {accounts:data.records.map(a=>({id:a.Id,name:a.Name,city:a.BillingCity??"",state:a.BillingState??"",website:a.Website??""})),next:data.done?null:data.nextRecordsUrl??null};
+}
+
+export class SalesforceSessionExpired extends Error {}
+export async function readSalesforcePractice(credential:{instance:string;accessToken:string},id:string,request:typeof fetch=fetch){
+ if(!/^[a-zA-Z0-9]{18}$/.test(id))throw Error("Invalid Salesforce account id.");
+ const url=new URL("/services/data/v65.0/query",salesforceInstance(credential.instance));
+ url.searchParams.set("q","SELECT Id, Name, BillingStreet, BillingCity, BillingState, BillingPostalCode, IsPersonAccount FROM Account WHERE Id = '"+id+"' LIMIT 1");
+ const response=await request(url,{headers:{Authorization:"Bearer "+credential.accessToken},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(10000)});
+ if(response.status===401)throw new SalesforceSessionExpired();
+ if(!response.ok)throw Error("Salesforce business account could not be verified.");
+ const record=resultSchema.parse(await response.json()).records[0];
+ if(!record||record.Id!==id||record.IsPersonAccount!==false)throw Error("Only verified business accounts can be imported.");
+ return {id:record.Id,name:record.Name,street:record.BillingStreet??"",city:record.BillingCity??"",state:record.BillingState??"",zip:record.BillingPostalCode??""};
 }
