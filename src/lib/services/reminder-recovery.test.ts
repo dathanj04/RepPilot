@@ -30,7 +30,7 @@ function testDb(options: { organizationId?: string; invitationId?: string | null
     account: { update: vi.fn(async () => ({})) },
     auditLog: { create: vi.fn(async () => ({})) },
   };
-  const db = { $transaction: async (callback: (tx: typeof tx) => Promise<unknown>) => callback(tx) };
+  const db = { $transaction: async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx) };
   return { tx, db: db as unknown as Db };
 }
 const now = new Date("2026-11-27T18:00:00.000Z");
