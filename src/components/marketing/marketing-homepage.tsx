@@ -59,7 +59,7 @@ export function MarketingHomepage() {
     <div className="bg-gradient-to-r from-[#164be0] to-[#0e71ff] px-4 py-2 text-center text-xs font-medium text-white sm:text-sm">Your territory. Your schedule. One smarter workday. <Link href="/signup" className="ml-2 underline underline-offset-4">Start a 14-day free trial <ArrowRight className="inline" size={13}/></Link></div>
     <div className="relative overflow-hidden bg-[radial-gradient(ellipse_at_75%_20%,#132960_0%,#07112e_42%,#040a20_85%)]">
       <header className="mx-auto flex max-w-7xl items-center justify-between border-b border-white/15 px-5 py-5 sm:px-9">
-        <Link href="/" aria-label="RepPilot home" className="flex items-center gap-3 text-xl font-bold tracking-tight"><BrandLogo /><span>RepPilot</span></Link>
+        <Link href="/" aria-label="RepPilot home" className="flex items-center gap-3 text-xl font-bold tracking-tight"><BrandLogo /></Link>
         <nav className="hidden items-center gap-7 text-sm font-medium text-slate-300 md:flex">
           <a href="#features" className="hover:text-white">Features</a><a href="#how-it-works" className="hover:text-white">How it works</a><a href="#teams" className="hover:text-white">For teams</a>
           <Link href="/login" className="hover:text-white">Sign in</Link>
