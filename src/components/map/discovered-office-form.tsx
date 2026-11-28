@@ -1,4 +1,5 @@
 "use client";
+import { PracticePreview } from "./practice-preview";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -11,7 +12,7 @@ export function DiscoveredOfficeForm({ place, query, savedId, onSaved }: { place
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (savedId) return <p role="status" className="mt-2 text-sm font-medium text-emerald-800">Added to your accounts · <Link className="underline" href={`/accounts/${savedId}`}>View account</Link></p>;
-  return <form className="mt-3 space-y-2" onSubmit={async event => {
+  return <><PracticePreview place={place}/><form className="mt-3 space-y-2" onSubmit={async event => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     setPending(true); setError(null);
@@ -27,5 +28,5 @@ export function DiscoveredOfficeForm({ place, query, savedId, onSaved }: { place
     <label className="block text-xs text-slate-600">Specialty<input name="specialty" defaultValue={suggestedSpecialty(query, place.name)} required maxLength={120} aria-label={`Specialty for ${place.name}`} className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-2 text-sm" /></label>
     <button type="submit" disabled={pending} className="min-h-11 w-full rounded-lg bg-[#087f5b] px-3 text-sm font-semibold text-white disabled:opacity-50">{pending ? "Adding…" : "Add to my accounts"}</button>
     {error ? <p role="alert" className="text-xs text-red-700">{error}</p> : null}
-  </form>;
+  </form></>;
 }
