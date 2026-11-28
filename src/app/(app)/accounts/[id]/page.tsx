@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { relationshipIntelligence } from "@/lib/domain/relationship-intelligence";
+import { parseOrgSettings } from "@/lib/org-settings";
+import { accountEditScope } from "@/lib/permissions";
 import {hasBusinessFeatures,BUSINESS_UPGRADE} from "@/lib/domain/paid-access";
 import {BusinessFeatureLink} from "@/components/billing/feature-link";
 import { notFound } from "next/navigation";
@@ -41,7 +44,9 @@ export default async function AccountPage({
     },
   });
   if (!account) notFound();
-  const tabs = ["overview", "contacts", "history", "notes", "lunches"] as const;
+  const tabs = ["overview", "intelligence", "contacts", "history", "notes", "lunches"] as const;
+  const canSeeIntelligence = hasBusinessFeatures(user) && !!(tab === "intelligence" && await prisma.account.findFirst({where:{id,...accountEditScope(user)},select:{id:true}}));
+  const intelligence = canSeeIntelligence ? relationshipIntelligence({now:new Date(),lastVisitAt:account.lastVisitAt,visitFrequencyDays:account.visitFrequencyDays,defaultDays:parseOrgSettings((await prisma.organization.findUniqueOrThrow({where:{id:user.organizationId},select:{settings:true}})).settings).staleBriefingDays,interactions:account.interactions,tasks:account.tasks,lunches:account.lunches,contactCount:account.contacts.length}) : null;
   const directions = account.latitude != null && account.longitude != null
     ? directionsUrl({ lat: account.latitude, lng: account.longitude })
     : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${account.street}, ${account.city}, ${account.state} ${account.zip}`)}`;
@@ -65,7 +70,7 @@ export default async function AccountPage({
       </div>
       <div className="mt-4 flex gap-2 overflow-x-auto">
         {tabs.map((item) => (
-          <BusinessFeatureLink locked={item==="lunches"&&!hasBusinessFeatures(user)} key={item} href={`/accounts/${account.id}?tab=${item}`} className={`h-9 shrink-0 rounded-full px-3 text-sm capitalize ${tab === item ? "bg-[#10263E] text-white" : "bg-white ring-1 ring-slate-200"}`}>
+          <BusinessFeatureLink locked={(item==="lunches"||item==="intelligence")&&!hasBusinessFeatures(user)} key={item} href={`/accounts/${account.id}?tab=${item}`} className={`h-9 shrink-0 rounded-full px-3 text-sm capitalize ${tab === item ? "bg-[#10263E] text-white" : "bg-white ring-1 ring-slate-200"}`}>
             {item}
           </BusinessFeatureLink>
         ))}
@@ -117,6 +122,18 @@ export default async function AccountPage({
             </div>
           </div>
         ) : null}
+        {tab === "intelligence" && !hasBusinessFeatures(user) ? <p className="rounded-xl bg-white p-4 text-sm">{BUSINESS_UPGRADE} <Link href="/billing?upgrade=business" className="underline">View plans</Link></p>:null}
+        {tab === "intelligence" && hasBusinessFeatures(user) && !intelligence ? <p className="text-sm">Relationship intelligence is available for accounts you can manage.</p>:null}
+        {tab === "intelligence" && intelligence ? <div className="space-y-4">
+          <Card><p className="text-xs font-medium text-slate-500">Account attention indicator</p><h2 className="mt-1 text-xl font-semibold">{intelligence.status}</h2><p className="mt-2">{intelligence.reason}</p><p className="mt-1 text-xs text-slate-500">Visit interval: {intelligence.interval} days · based on recorded activity, not a relationship score.</p></Card>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{[
+            ["Recorded physical visits",intelligence.physicalVisits],["Recorded outreach interactions",intelligence.engagements],["Days since last visit",intelligence.daysSinceVisit??"Not recorded"],["Completed lunches",intelligence.completedLunches],["Open follow-ups",intelligence.openTasks],["Overdue follow-ups",intelligence.overdue]
+          ].map(([label,value])=><Card key={label}><p className="text-xl font-semibold">{value}</p><p className="text-xs text-slate-500">{label}</p></Card>)}</div>
+          <p className="text-xs text-slate-500">Visit, interaction and lunch counts cover the trailing 90 days; open tasks reflect current status. Counts are organization-wide for this practice.</p>
+          <Card><h2 className="font-semibold">Recommended next action</h2><p className="mt-2">{intelligence.recommendation}</p><div className="mt-3 flex gap-3"><Link href="/tasks" className="underline">Review tasks</Link><Link href={`/accounts/${account.id}/check-in`} className="underline">Record visit</Link></div></Card>
+          <Card><h2 className="font-semibold">Engagement by activity</h2>{Object.keys(intelligence.activity).length===0?<p className="mt-2 text-slate-500">No qualifying outreach interactions recorded in this period.</p>:<ul className="mt-2 space-y-2">{Object.entries(intelligence.activity).map(([type,count])=><li key={type} className="flex justify-between gap-2"><span className="capitalize">{type.replaceAll("_"," ")}</span><span>{count}</span></li>)}</ul>}</Card>
+          <Card><h2 className="font-semibold">Referral intelligence</h2><p className="mt-2 text-slate-500">Verified referral trends require a configured CRM referral source. No referral estimates are generated from visits or lunches.</p></Card>
+        </div>:null}
         {tab === "contacts" ? (
           <div className="space-y-3">
             {account.contacts.map((contact) => (
