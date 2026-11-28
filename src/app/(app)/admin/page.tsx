@@ -50,6 +50,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   return (
     <div className="mx-auto max-w-3xl space-y-5 px-4 py-5">
       <h1 className="text-2xl font-semibold">Organization</h1>
+      <Link href="/admin/integrations" className="inline-flex rounded-xl bg-[#10263E] px-4 py-2 text-sm text-white">CRM integration hub</Link>
       {notice ? <p className="rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-slate-200">{notice}</p> : null}
       {canManageOrg(user.roleKey) ? (
         <OrganizationSettingsForm>
