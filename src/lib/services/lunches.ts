@@ -293,7 +293,7 @@ export async function confirmLunch(
   const changed=await db.$transaction(async tx=>{
     await tx.$queryRaw`SELECT id FROM "LunchBooking" WHERE id=${link.booking!.id} FOR UPDATE`;
     const live=await tx.secureLinkToken.findFirst({where:{id:link.id,revokedAt:null},include:{booking:true}});
-    if(!live?.booking||["CANCELED","COMPLETED"].includes(live.booking.status))return false;
+    if(!live?.booking||["CANCELED","COMPLETED","CONFIRMED","AWAITING_APPROVAL"].includes(live.booking.status)||live.expiresAt<=input.now)return false;
   await tx.lunchBooking.update({
     where: { id: link.booking!.id },
     data: {
@@ -306,6 +306,7 @@ export async function confirmLunch(
         : link.booking!.deliveryInstructions,
     },
   });
+  await tx.secureLinkToken.update({ where: { id: link.id }, data: { revokedAt: input.now } });
   await tx.lunchConfirmation.upsert({
     where: { bookingId: link.booking!.id },
     update: { confirmedAt: input.now, attendeeCount: attendees },
