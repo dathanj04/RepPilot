@@ -1,4 +1,11 @@
 import Link from "next/link";
+import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
+import { dailyOutreach, availableFocus, validateFocus } from "@/lib/domain/daily-outreach";
+import { modelJson } from "@/lib/ai/provider";
+import { effectiveVisitFrequency } from "@/lib/domain/visit-frequency";
+import { territoryPriorities } from "@/lib/domain/territory-priorities";
+import { hasBusinessFeatures } from "@/lib/domain/paid-access";
+import { accountEditScope } from "@/lib/permissions";
 import { connection } from "next/server";
 import { requireAppUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -27,10 +34,11 @@ export default async function TodayPage() {
   });
   const org = await prisma.organization.findUniqueOrThrow({ where: { id: user.organizationId } });
   const settings = parseOrgSettings(org.settings);
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
+  const localDay = formatInTimeZone(now,user.timezone,"yyyy-MM-dd");
+  const nextDay = new Date(localDay+"T00:00:00Z");
+  nextDay.setUTCDate(nextDay.getUTCDate()+1);
+  const start = fromZonedTime(localDay+"T00:00:00",user.timezone);
+  const end = fromZonedTime(nextDay.toISOString().slice(0,10)+"T00:00:00",user.timezone);
   const week = new Date(now);
   week.setDate(week.getDate() + 7);
 
@@ -50,7 +58,7 @@ export default async function TodayPage() {
       include: { account: true },
       orderBy: { slotStartsAt: "asc" },
     }),
-    prisma.account.findMany({ where: { organizationId: user.organizationId, status: "ACTIVE" } }),
+    prisma.account.findMany({ where: { ...accountEditScope(user), status: "ACTIVE" } }),
     prisma.dailyRoute.findFirst({
       where: { organizationId: user.organizationId, userId: user.id },
       orderBy: { createdAt: "desc" },
@@ -58,11 +66,11 @@ export default async function TodayPage() {
     }),
   ]);
 
-  const dueToday = tasks.filter((task) => task.dueDate && task.dueDate <= end);
+  const dueToday = tasks.filter((task) => task.dueDate && task.dueDate < end);
   const pendingConfirmations = lunches.filter((lunch) => lunch.status === "SCHEDULED" || lunch.status === "CHANGE_REQUESTED");
   const staleAccounts = accounts.filter((account) => {
     if (!account.lastVisitAt) return true;
-    return (now.getTime() - account.lastVisitAt.getTime()) / 86400000 >= settings.staleBriefingDays;
+    return (now.getTime() - account.lastVisitAt.getTime()) / 86400000 >= effectiveVisitFrequency(account.visitFrequencyDays, settings.staleBriefingDays);
   }).length;
   const todaysVisits = lunches.filter((lunch) => lunch.slotStartsAt < week).length + (route?.stops.length ?? 0);
   const calculated = buildDailyBriefing({
@@ -106,15 +114,43 @@ export default async function TodayPage() {
   }
 
   const visits = route?.stops ?? [];
+  const priorities = territoryPriorities(accounts, tasks, hasBusinessFeatures(user) ? lunches : [], now, settings.staleBriefingDays);
 
+  const business = hasBusinessFeatures(user);
+  const [todayMeetings,todayLunches] = business ? await Promise.all([
+    prisma.meeting.findMany({where:{organizationId:user.organizationId,userId:user.id,status:"CONFIRMED",startsAt:{lt:end},endsAt:{gt:now}},select:{id:true,accountId:true,startsAt:true,endsAt:true}}),
+    prisma.lunchBooking.findMany({where:{organizationId:user.organizationId,representativeId:user.id,status:{in:["SCHEDULED","CONFIRMED"]},slotStartsAt:{lt:end},slotEndsAt:{gt:now}},include:{account:true}}),
+  ]) : [[],[]];
+  const accountNames=new Map(accounts.map(a=>[a.id,a.name]));
+  const plan=dailyOutreach({now,dayStart:start,dayEnd:end,tasks,priorities,themes,routeAccountIds:route&&route.routeDate>=start&&route.routeDate<end?route.stops.map(s=>s.accountId):[],appointments:[
+    ...todayLunches.map(l=>({id:l.id,accountId:l.accountId,name:l.account.name,startsAt:l.slotStartsAt,endsAt:l.slotEndsAt,kind:"lunch" as const})),
+    ...todayMeetings.map(m=>({id:m.id,accountId:m.accountId,name:m.accountId?accountNames.get(m.accountId)??"Confirmed meeting":"Confirmed meeting",startsAt:m.startsAt,endsAt:m.endsAt,kind:"meeting" as const})),
+  ]});
+  const focusOptions=availableFocus(plan);
+  const suggestedFocus=focusOptions.length>1?validateFocus(await modelJson("Select exactly one focus from these permitted choices, without adding anything. Return JSON with focus. "+JSON.stringify(focusOptions),"daily_outreach"),focusOptions):null;
+  const focus=suggestedFocus??focusOptions[0];
   return (
     <PageFrame title={greeting} subtitle={briefing} action={<Link className="inline-flex h-11 items-center rounded-xl bg-[#10263E] px-4 text-sm font-medium text-white" href="/map">Open map</Link>}>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="Visits planned" value={String(visits.length)} hint="Saved route stops" />
         <MetricCard label="Lunches scheduled" value={String(lunches.length)} hint="Upcoming appointments" />
         <MetricCard label="Pending confirmations" value={String(pendingConfirmations.length)} hint="Awaiting a response" />
-        <MetricCard label="Follow-ups due" value={String(dueToday.length)} hint={`${staleAccounts} offices quiet for ${settings.staleBriefingDays} days`} />
+        <MetricCard label="Follow-ups due" value={String(dueToday.length)} hint={`${staleAccounts} offices due for visit review`} />
       </div>
+      <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold text-[#10263E]">Daily outreach plan</h2><span className="text-xs text-slate-500">{suggestedFocus?"AI-selected focus":"Record-based plan"}</span></div>
+        <p className="mt-2 text-sm">{focus??"No priority actions recorded yet."}</p>
+        <p className="mt-1 text-xs text-slate-500">Suggested agenda for your local day, not a booked itinerary. Review commitments before adding stops.</p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div><h3 className="text-sm font-semibold">Scheduled commitments</h3>{!plan.appointments.length&&!plan.routeCount?<p className="text-xs text-slate-500">None recorded for today.</p>:null}
+            {plan.routeCount>0?<Link href="/route" className="block text-sm underline">{plan.routeCount} saved route stops today</Link>:null}
+            <ul className="mt-2 space-y-2">{plan.appointments.map(a=><li key={a.kind+a.id} className="text-sm"><Link href={a.kind==="lunch"?`/lunches/${a.id}`:"/calendar"} className="underline">{a.name}</Link><span className="block text-xs text-slate-500">{formatWhen(a.startsAt,user.timezone)} · {a.kind}</span></li>)}</ul>
+          </div>
+          <div><h3 className="text-sm font-semibold">Follow-ups · {plan.dueCount} due, {plan.overdueCount} overdue</h3><ul className="mt-2 space-y-2">{plan.dueTasks.map(t=><li key={t.id} className="text-sm"><Link href="/tasks" className="underline">{t.title}</Link></li>)}</ul>{plan.dueCount>plan.dueTasks.length?<Link href="/tasks" className="text-xs underline">See all due tasks</Link>:null}</div>
+          <div><h3 className="text-sm font-semibold">Suggested visits</h3><ul className="mt-2 space-y-2">{plan.candidates.map(a=><li key={a.id} className="text-sm"><Link href={`/accounts/${a.id}`} className="underline">{a.name}</Link><span className="block text-xs text-slate-500">{a.heading}</span></li>)}</ul>{plan.candidates.length?<Link href="/route?priorities=1" className="mt-2 inline-block text-sm underline">Review priority route</Link>:<p className="text-xs text-slate-500">No additional visit suggestions.</p>}</div>
+          <div><h3 className="text-sm font-semibold">Monthly focus</h3><ul className="mt-2 space-y-1 text-sm">{plan.themes.map(t=><li key={t.id}>{t.title}</li>)}</ul>{!plan.themes.length?<p className="text-xs text-slate-500">No current themes assigned.</p>:null}</div>
+        </div>
+      </section>
       <div className="mt-6 grid items-start gap-4 lg:grid-cols-3">
         <section className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-1">
           <p className="text-xs font-medium tracking-wide text-slate-500">Next stop</p>
@@ -187,6 +223,20 @@ export default async function TodayPage() {
           </div>
         </section>
       </div>
+      <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+        <h2 className="font-semibold text-[#10263E]">Priority accounts</h2>
+        <p className="mt-1 text-sm text-[#66758B]">Suggested next actions across your accessible accounts, based on recorded activity. Not a driving route or referral prediction.</p>
+        {priorities.length > 0 ? <Link className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-[#10263E] px-4 text-sm font-medium text-white" href="/route?priorities=1">Plan priority route</Link> : null}
+        {priorities.length === 0 ? <p className="mt-3 text-sm text-slate-500">No priority accounts based on current records.</p> : null}
+        <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+          {priorities.map(item => <li key={item.id} className="rounded-xl border border-slate-200 p-4">
+            <p className="text-xs font-medium text-slate-500">{item.heading}</p>
+            <Link href={`/accounts/${item.id}`} className="mt-1 block font-semibold text-[#10263E] underline">{item.name}</Link>
+            <p className="mt-1 text-sm">{item.detail}</p>
+            <p className="mt-1 text-xs text-slate-500">{item.reason}</p>
+          </li>)}
+        </ul>
+      </section>
       {themes.length > 0 ? <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
         <h2 className="font-semibold text-[#10263E]">This month&apos;s focus</h2>
         <ul className="mt-3 space-y-3">

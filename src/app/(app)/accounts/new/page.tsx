@@ -36,6 +36,7 @@ export function AccountForm({
     officeHours: string | null;
     generalNotes: string | null;
     providerCount: number;
+    visitFrequencyDays?: number | null;
     latitude: number | null;
     longitude: number | null;
   };
@@ -57,6 +58,7 @@ export function AccountForm({
       <Field name="website" label="Website" defaultValue={account?.website ?? ""} />
       <Field name="officeHours" label="Office hours" defaultValue={account?.officeHours ?? ""} />
       <Field name="providerCount" label="Providers" type="number" defaultValue={String(account?.providerCount ?? 1)} />
+      <label className="text-sm">Visit frequency (days)<input name="visitFrequencyDays" type="number" min={1} max={365} step={1} defaultValue={account?.visitFrequencyDays ?? ""} placeholder="Workspace default" className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3" /><span className="mt-1 block text-xs text-slate-500">7 = weekly, 14 = every two weeks, 30 = monthly. Leave blank to use your workspace default. Shared across assigned representatives.</span></label>
       <div className="grid grid-cols-2 gap-2">
         <Field name="latitude" label="Latitude" defaultValue={account?.latitude?.toString() ?? ""} />
         <Field name="longitude" label="Longitude" defaultValue={account?.longitude?.toString() ?? ""} />

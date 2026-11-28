@@ -2,7 +2,7 @@ import {logEvent} from "../logger";
 
 /** Server-only transport. Callers still validate facts and retain deterministic fallbacks. */
 export async function modelJson(prompt:string,feature:string):Promise<unknown|null>{
- if(!["visit_brief","daily_briefing"].includes(feature)||prompt.length>12000)return null;
+ if(!["visit_brief","daily_briefing","daily_outreach"].includes(feature)||prompt.length>12000)return null;
  const provider=process.env.AI_PROVIDER||(process.env.OPENAI_API_KEY?"openai":"gemini");
  const key=provider==="openai"?process.env.OPENAI_API_KEY:provider==="gemini"?process.env.GEMINI_API_KEY:undefined;
  if(!key)return null;
