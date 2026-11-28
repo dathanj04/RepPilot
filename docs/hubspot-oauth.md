@@ -1,0 +1,3 @@
+# HubSpot OAuth
+
+Configure `HUBSPOT_CLIENT_ID` and `HUBSPOT_CLIENT_SECRET` as server-only environment variables. Set `APP_URL` to the canonical HTTPS origin and register its `/api/crm/hubspot/callback` URL in the HubSpot app. Request `crm.objects.companies.read`. The callback verifies state, organization and company access before saving encrypted credentials. Reconnection requires mapping review. Local disconnect clears stored credentials; uninstall/revoke in HubSpot separately. Public app registration, live provider authorization, refresh, cross-tenant and browser tests remain required before release. No referral counts or automatic account updates are enabled.
