@@ -18,6 +18,7 @@ import { decideCateringApproval, recordCateringHandoff, recordCateringOrder, req
 import { receiptFileAllowed } from "./domain/catering";
 import { extractCheckIn } from "./ai/gemini";
 import { buildAccountBrief, draftFollowUpEmail } from "./domain/briefing";
+import { recommendVisitNextAction } from "./domain/visit-next-action";
 import { hasBusinessCompliance } from "./compliance-access";
 import { renderInvitationEmail } from "./email/templates";
 import { consumeSharedRateLimit } from "./domain/rate-limit-store";
@@ -471,11 +472,18 @@ export async function accountBriefAction(accountId: string) {
     where: { id: accountId, organizationId: user.organizationId },
     include: {
       interactions: { orderBy: { occurredAt: "desc" }, take: 1, include: { participants: true } },
-      tasks: { where: { status: "OPEN" }, orderBy: { dueDate: "asc" }, take: 3 },
+      tasks: { where: { status: "OPEN" }, orderBy: { dueDate: "asc" }, take: 10 },
+      lunches: { where: { status: { in: ["SCHEDULED", "CONFIRMED"] }, slotStartsAt: { gt: new Date() } }, orderBy: { slotStartsAt: "asc" }, take: 1 },
     },
   });
   if (!account) return { error: "That office was not found." };
   const last = account.interactions[0];
+  const recommendation = recommendVisitNextAction({
+    now: new Date(),
+    lastVisitAt: last?.occurredAt ?? account.lastVisitAt,
+    tasks: account.tasks.map(task => ({ title: task.title, dueDate: task.dueDate })),
+    upcomingLunch: account.lunches[0] ? { startsAt: account.lunches[0].slotStartsAt, status: account.lunches[0].status } : null,
+  });
   const brief = buildAccountBrief({
     lastVisit: last
       ? {
@@ -490,7 +498,9 @@ export async function accountBriefAction(accountId: string) {
   });
   return {
     text: brief.text,
+    recommendation,
     sources: [
+      recommendation.evidence.includes("upcoming_lunch") ? { label: "Upcoming lunch", href: `/accounts/${account.id}?tab=lunches` } : null,
       last ? { label: "Last check-in", href: `/accounts/${account.id}?tab=history` } : null,
       account.tasks.length ? { label: "Open tasks", href: `/accounts/${account.id}?tab=history` } : null,
     ].filter((item): item is { label: string; href: string } => Boolean(item)),
