@@ -14,7 +14,7 @@ on:
       - 'src/lib/domain/reminder-recovery.test.ts'
       - 'src/lib/actions/reminder-recovery.ts'
       - 'src/lib/domain/lunch-calendar.ts'
-      - 'src/lib/domain/lunch-calendar.test.ts src/lib/domain/reminder-recovery.test.ts'
+      - 'src/lib/domain/lunch-calendar.test.ts'
       - 'src/app/api/lunches/**'
       - 'src/app/(app)/lunches/**'
       - '.github/workflows/phase1-reliability.yml'
@@ -31,6 +31,6 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Lunch confirmation replay regression
-        run: npx vitest run src/lib/domain/invitations.test.ts src/lib/domain/lunch-calendar.test.ts
+        run: npx vitest run src/lib/domain/invitations.test.ts src/lib/domain/lunch-calendar.test.ts src/lib/domain/reminder-recovery.test.ts
       - name: TypeScript
         run: npx tsc --noEmit
