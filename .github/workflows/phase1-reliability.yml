@@ -8,6 +8,9 @@ on:
       - 'src/lib/permissions.ts'
       - 'src/lib/permissions.test.ts'
       - 'src/lib/actions.ts'
+      - 'src/lib/domain/visit-next-action.ts'
+      - 'src/lib/domain/visit-next-action.test.ts'
+      - 'src/components/accounts/account-tools.tsx'
       - 'src/lib/domain/invitations.ts'
       - 'src/lib/domain/invitations.test.ts'
       - 'src/lib/email/send.ts'
@@ -37,6 +40,6 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Lunch confirmation replay regression
-        run: npx vitest run src/lib/domain/invitations.test.ts src/lib/domain/lunch-calendar.test.ts src/lib/domain/reminder-recovery.test.ts src/lib/services/reminder-recovery.test.ts src/lib/permissions.test.ts src/lib/domain/reminders-lifecycle.test.ts src/lib/domain/route-planning.test.ts
+        run: npx vitest run src/lib/domain/invitations.test.ts src/lib/domain/lunch-calendar.test.ts src/lib/domain/reminder-recovery.test.ts src/lib/services/reminder-recovery.test.ts src/lib/permissions.test.ts src/lib/domain/reminders-lifecycle.test.ts src/lib/domain/route-planning.test.ts src/lib/domain/visit-next-action.test.ts
       - name: TypeScript
         run: npx tsc --noEmit
