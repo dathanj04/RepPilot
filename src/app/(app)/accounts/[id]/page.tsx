@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RelationshipAssistant } from "@/components/accounts/relationship-assistant";
 import { relationshipIntelligence } from "@/lib/domain/relationship-intelligence";
 import { parseOrgSettings } from "@/lib/org-settings";
 import { accountEditScope } from "@/lib/permissions";
@@ -125,6 +126,7 @@ export default async function AccountPage({
         {tab === "intelligence" && !hasBusinessFeatures(user) ? <p className="rounded-xl bg-white p-4 text-sm">{BUSINESS_UPGRADE} <Link href="/billing?upgrade=business" className="underline">View plans</Link></p>:null}
         {tab === "intelligence" && hasBusinessFeatures(user) && !intelligence ? <p className="text-sm">Relationship intelligence is available for accounts you can manage.</p>:null}
         {tab === "intelligence" && intelligence ? <div className="space-y-4">
+          <RelationshipAssistant key={account.id} accountId={account.id}/>
           <Card><p className="text-xs font-medium text-slate-500">Account attention indicator</p><h2 className="mt-1 text-xl font-semibold">{intelligence.status}</h2><p className="mt-2">{intelligence.reason}</p><p className="mt-1 text-xs text-slate-500">Visit interval: {intelligence.interval} days · based on recorded activity, not a relationship score.</p></Card>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{[
             ["Recorded physical visits",intelligence.physicalVisits],["Recorded outreach interactions",intelligence.engagements],["Days since last visit",intelligence.daysSinceVisit??"Not recorded"],["Completed lunches",intelligence.completedLunches],["Open follow-ups",intelligence.openTasks],["Overdue follow-ups",intelligence.overdue]
