@@ -40,6 +40,7 @@ export async function recoverOfficeReminder(db: Db, input: {
       reminderStatus: reminder.status,
       reminderKind: reminder.kind,
       bookingStatus: booking.status,
+      bookingConfirmedAt: booking.confirmedAt,
       bookingStartsAt: booking.slotStartsAt,
       now: input.now,
       email: input.recipientEmail,
