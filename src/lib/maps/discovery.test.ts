@@ -12,3 +12,9 @@ it("expands family practice and PCP while preserving named practices and geograp
  expect(discoveryQueries("PCP near Plano")).toContain("primary care near Plano");
  expect(discoveryQueries("Smith Family Practice")).toEqual(["Smith Family Practice"]);
 });
+
+it("supports specialties outside the alias list without losing the literal query",()=>{
+ expect(discoveryQueries("Nephrology")).toEqual(["Nephrology","Nephrology clinic","Nephrology specialist"]);
+ expect(discoveryQueries("Pediatric Rheumatology near Plano")).toContain("Pediatric Rheumatology clinic near Plano");
+ expect(discoveryQueries("Smith Family Practice")).toEqual(["Smith Family Practice"]);
+});

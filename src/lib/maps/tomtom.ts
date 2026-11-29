@@ -4,7 +4,7 @@ import { tomtomMapsKey } from "../maps-config";
 import type { MapsCallResult } from "./google";
 import type { DrivePlan, PlaceCandidate } from "./provider";
 import { discoveryQueries, discoveryKey } from "./discovery";
-import { validSearchArea, type SearchArea } from "./search-area";
+import { placesInArea, validSearchArea, type SearchArea } from "./search-area";
 import type { LatLng } from "../domain/distance";
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -69,7 +69,7 @@ export async function searchPlaces(input: { query: string; bias: LatLng | null; 
   const queries = discoveryQueries(input.query);
   const lookup = async (query: string) => {
     const result = await call("maps/orbis/places/discover", "3", fetchImpl, { query, maxResults: 100, filters: { types: ["poi"], countryCodesIso2: ["US"], ...(validSearchArea(input.area) ? { geometry: { type: "rectangle", coordinates: [input.area.west, input.area.south, input.area.east, input.area.north] } } : {}) }, ...(input.bias ? { origin: { type: "point", coordinates: [input.bias.lng, input.bias.lat] }, preferences: { geometry: { type: "point", coordinates: [input.bias.lng, input.bias.lat] } } } : {}) }, "results(type,title,position,address,contacts,openingHours,poiTypes)");
-    return result.status === "ok" ? { status: "ok" as const, value: parseTomtomPlaces(result.value) } : result;
+    return result.status === "ok" ? { status: "ok" as const, value: placesInArea(parseTomtomPlaces(result.value), input.area) } : result;
   };
   const first = await lookup(queries[0]);
   if (first.status !== "ok" || first.value.length > 0 || queries.length === 1) return first;

@@ -40,6 +40,14 @@ export function discoveryQueries(query: string): string[] {
  const label = match[1].trim().toLowerCase().replace(/\s+/g," ");
  const suffix = match[2] ?? "";
  const group = specialtyAliases.find(g => g.includes(label));
- if (!group) return [original];
+ if (!group) {
+   // Open-ended search: preserve the user's wording and try facility wording,
+   // even for specialties that have never appeared in the alias list.
+   const alternatives = [original];
+   if (!/\b(clinic|center|centre|hospital|practice|office|group|associates|health|services|care)\b/i.test(label)) {
+     alternatives.push(match[1].trim()+" clinic"+suffix, match[1].trim()+" specialist"+suffix);
+   }
+   return alternatives;
+ }
  return [...new Map([original, ...group.map(term=>term+suffix)].map(term=>[term.toLowerCase(),term])).values()].slice(0,4);
 }
