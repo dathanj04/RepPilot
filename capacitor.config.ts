@@ -8,7 +8,7 @@ if (target.protocol !== "https:" || target.username || target.password || target
 }
 
 const config: CapacitorConfig = {
-  appId: "com.reppilot.app",
+  appId: process.env.CAPACITOR_ANDROID_BUILD === "1" ? "com.reppilot.routesandlunches" : "com.reppilot.app",
   appName: "RepPilot",
   webDir: "mobile/www",
   appendUserAgent: " RepPilotNative/1.0",
