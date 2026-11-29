@@ -3,7 +3,7 @@ import { optimizedPointOrder } from "./lasso";
 import { tomtomMapsKey } from "../maps-config";
 import type { MapsCallResult } from "./google";
 import type { DrivePlan, PlaceCandidate } from "./provider";
-import { discoveryQuery, discoveryKey } from "./discovery";
+import { discoveryQueries, discoveryKey } from "./discovery";
 import { validSearchArea, type SearchArea } from "./search-area";
 import type { LatLng } from "../domain/distance";
 
@@ -66,8 +66,24 @@ export async function geocodeAddress(address: string, fetchImpl: FetchLike = fet
   return location ? { status: "ok", value: location } : { status: "not_found" };
 }
 export async function searchPlaces(input: { query: string; bias: LatLng | null; area?: SearchArea | null }, fetchImpl: FetchLike = fetch): Promise<MapsCallResult<PlaceCandidate[]>> {
-  const result = await call("maps/orbis/places/discover", "3", fetchImpl, { query: discoveryQuery(input.query), maxResults: 100, filters: { types: ["poi"], countryCodesIso2: ["US"], ...(validSearchArea(input.area) ? { geometry: { type: "rectangle", coordinates: [input.area.west, input.area.south, input.area.east, input.area.north] } } : {}) }, ...(input.bias ? { origin: { type: "point", coordinates: [input.bias.lng, input.bias.lat] }, preferences: { geometry: { type: "point", coordinates: [input.bias.lng, input.bias.lat] } } } : {}) }, "results(type,title,position,address,contacts,openingHours,poiTypes)");
-  return result.status === "ok" ? { status: "ok", value: parseTomtomPlaces(result.value) } : result;
+  const queries = discoveryQueries(input.query);
+  const lookup = async (query: string) => {
+    const result = await call("maps/orbis/places/discover", "3", fetchImpl, { query, maxResults: 100, filters: { types: ["poi"], countryCodesIso2: ["US"], ...(validSearchArea(input.area) ? { geometry: { type: "rectangle", coordinates: [input.area.west, input.area.south, input.area.east, input.area.north] } } : {}) }, ...(input.bias ? { origin: { type: "point", coordinates: [input.bias.lng, input.bias.lat] }, preferences: { geometry: { type: "point", coordinates: [input.bias.lng, input.bias.lat] } } } : {}) }, "results(type,title,position,address,contacts,openingHours,poiTypes)");
+    return result.status === "ok" ? { status: "ok" as const, value: parseTomtomPlaces(result.value) } : result;
+  };
+  const first = await lookup(queries[0]);
+  if (first.status !== "ok" || first.value.length > 0 || queries.length === 1) return first;
+  // Retry only empty successful searches; keep the viewport and avoid retrying provider errors.
+  const alternatives = await Promise.all(queries.slice(1).map(lookup));
+  const offices = new Map<string, PlaceCandidate>();
+  for (const result of alternatives) {
+    if (result.status === "ok") for (const place of result.value) {
+      const key = discoveryKey(place);
+      if (!offices.has(key)) offices.set(key, place);
+    }
+  }
+  if (offices.size) return {status:"ok",value:[...offices.values()].slice(0,100)};
+  return alternatives.find(result=>result.status!=="ok") ?? first;
 }
 export async function computeDrive(points: LatLng[], fetchImpl: FetchLike = fetch): Promise<MapsCallResult<DrivePlan>> {
   if (points.length < 2 || points.length > 50 || points.some(p => !Number.isFinite(p.lat) || !Number.isFinite(p.lng) || Math.abs(p.lat) > 90 || Math.abs(p.lng) > 180)) return { status: "error", message: "Choose a start and 1–49 valid stops." };

@@ -4,7 +4,7 @@ import { parseTomtomPlaces, parseTomtomDrive, computeDrive, searchPlaces, geocod
 const office = { type: "poi", title: "Example Pediatrics", position: { coordinates: [-96.8, 33.1] }, address: { houseNumber: "123", street: "Example St", municipality: "Frisco", countrySubdivisionCodeIso: "US-TX", countryCodeIso2: "US", postalCode: "75034" } };
 afterEach(() => vi.unstubAllEnvs());
 describe("TomTom integration", () => {
- it("preserves coordinate order and a provider-returned complete address", () => { expect(parseTomtomPlaces({ results: [office] })).toEqual([{ name: "Example Pediatrics", street: "123 Example St", city: "Frisco", state: "TX", zip: "75034", lat: 33.1, lng: -96.8 }]); });
+ it("preserves coordinate order and a provider-returned complete address", () => { expect(parseTomtomPlaces({ results: [office] })).toEqual([{ name: "Example Pediatrics", street: "123 Example St", city: "Frisco", state: "TX", zip: "75034", lat: 33.1, lng: -96.8, preview: {source:"TomTom",phones:[],websites:[],categories:[],hours:[]} }]); });
  it("never invents missing office addresses or coordinates", () => { expect(parseTomtomPlaces({ results: [{ ...office, address: {} }, { ...office, position: { coordinates: [-96.8, 999] } }, { ...office, type: "area" }] })).toEqual([]); });
  it("accepts measured road distances and traffic delay", () => { expect(parseTomtomDrive({ routes: [{ summary: { lengthInMeters: 1200, travelTimeInSeconds: 120, trafficDelayInSeconds: 10 }, legs: [{ summary: { lengthInMeters: 1200, travelTimeInSeconds: 120 } }] }] })).toMatchObject({ source: "tomtom_routes", durationSeconds: 120, trafficApplied: true }); });
  it("rejects missing and invalid road durations", () => { expect(parseTomtomDrive({ routes: [{ summary: { lengthInMeters: 10 }, legs: [] }] })).toBeNull(); expect(parseTomtomDrive(null)).toBeNull(); });
@@ -37,4 +37,14 @@ it("optimizes roads through the v1 endpoint and validates the returned permutati
  expect(url.pathname).toContain("/routing/1/calculateRoute/"); expect(url.searchParams.get("computeBestOrder")).toBe("true"); expect(url.searchParams.get("traffic")).toBe("true");
  expect(fetch.mock.calls[0][1].cache).toBe("no-store");
  vi.unstubAllEnvs();
+});
+
+it("retries empty family practice searches with synonyms and deduplicates complete offices",async()=>{
+ vi.stubEnv("NEXT_PUBLIC_TOMTOM_API_KEY","a-public-test-key-of-valid-length");
+ const fetch=vi.fn().mockResolvedValueOnce({ok:true,json:async()=>({results:[]})}).mockResolvedValue({ok:true,json:async()=>({results:[office]})});
+ const area={west:-97,east:-95,south:32,north:34};
+ const result=await searchPlaces({query:"Family practice",bias:null,area},fetch);
+ expect(result).toMatchObject({status:"ok",value:[{name:office.title}]});
+ expect(fetch.mock.calls.map(c=>JSON.parse(c[1].body).query)).toContain("family medicine");
+ expect(fetch.mock.calls.every(c=>JSON.parse(c[1].body).filters.geometry.coordinates.join(",")==="-97,32,-95,34")).toBe(true);
 });

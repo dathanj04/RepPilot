@@ -11,3 +11,35 @@ export function suggestedSpecialty(query: string, name: string) {
   if (/therap/i.test(name)) return "Pediatric Therapy";
   return "Pediatrics";
 }
+
+/** Exact specialty labels only: do not rewrite named practices. Preserve geographic suffixes. */
+const specialtyAliases = [
+ ["family practice","family medicine","family physician","family physicians","family doctor","family doctors"],
+ ["pcp","primary care","primary care physician","primary care physicians","primary care doctor"],
+ ["pediatrics","pediatrician","pediatricians","paediatrician","paediatricians","children's clinic"],
+ ["ob/gyn","obgyn","obstetrics","gynecology","obstetrics and gynecology"],
+ ["psychiatrist","psychiatry","psychiatric clinic"],
+ ["aba","applied behavior analysis","aba therapy","autism therapy"],
+ ["neurologist","neurology","neurology clinic"],
+ ["cardiologist","cardiology","cardiology clinic"],
+ ["urgent care","walk-in clinic","immediate care"],
+ ["internal medicine","internist","internal medicine clinic"],
+ ["orthopedics","orthopedic surgery","orthopedic clinic","orthopedist"],
+ ["speech therapy","speech-language pathology","speech language therapy"],
+ ["occupational therapy","occupational therapist"],
+ ["physical therapy","physiotherapy","physical therapist"],
+ ["dermatologist","dermatology"],
+ ["endocrinologist","endocrinology"],
+ ["gastroenterologist","gastroenterology"],
+ ["dentist","dentistry"],
+];
+export function discoveryQueries(query: string): string[] {
+ const original = discoveryQuery(query);
+ const match = original.match(/^(.+?)(\s+(?:near|in)\s+.+)?$/i);
+ if (!match) return [original];
+ const label = match[1].trim().toLowerCase().replace(/\s+/g," ");
+ const suffix = match[2] ?? "";
+ const group = specialtyAliases.find(g => g.includes(label));
+ if (!group) return [original];
+ return [...new Map([original, ...group.map(term=>term+suffix)].map(term=>[term.toLowerCase(),term])).values()].slice(0,4);
+}
