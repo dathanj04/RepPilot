@@ -59,7 +59,6 @@ export default async function AccountPage({
   const playbooks = canSeePlaybooks ? matchingPlaybooks(parseOrgSettings((await prisma.organization.findUniqueOrThrow({where:{id:user.organizationId},select:{settings:true}})).settings).outreachPlaybooks,account.specialty,{state:account.state,territoryId:account.territoryId}) : [];
   const canEditOffice = !!(await prisma.account.findFirst({where:{id,...accountEditScope(user)},select:{id:true}}));
   const officeWebsite = safeWebsiteUrl(account.website);
-  const missingDetails = [!account.phone?.trim() && "phone", !account.email?.trim() && "email", !officeWebsite && "website"].filter(Boolean);
   const directions = account.latitude != null && account.longitude != null
     ? directionsUrl({ lat: account.latitude, lng: account.longitude })
     : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${account.street}, ${account.city}, ${account.state} ${account.zip}`)}`;
@@ -76,14 +75,8 @@ export default async function AccountPage({
         <Action href={`/accounts/${account.id}/check-in`} label="Check in" primary />
         <Action href={directions} label="Directions" external />
       </div>
-      <div className="grid grid-cols-3 gap-2">
-        <Action href={`tel:${account.phone ?? ""}`} label="Call" disabled={!account.phone?.trim()} />
-        <Action href={`mailto:${account.email ?? ""}`} label="Email" disabled={!account.email?.trim()} />
-        <Action href={officeWebsite || "#"} label="Website" disabled={!officeWebsite} external />
-      </div>
-      {missingDetails.length > 0 ? <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[#66758B]"><span>Not on file: {missingDetails.join(", ")}.</span>{canEditOffice ? <Link href={`/accounts/${account.id}/edit`} className="inline-flex min-h-9 items-center font-semibold text-[#087f5b] underline underline-offset-2">Add office details</Link> : <span>Ask your manager to update this office.</span>}</div> : null}
+      <OfficeResearch id={account.id} name={account.name} address={[account.street,account.city,account.state,account.zip].join(", ")} phone={account.phone} email={account.email} website={officeWebsite} canResearch={canEditOffice && !account.isDemo} canEdit={canEditOffice} />
       <div className="mt-2"><Action href={`/lunches/new?account=${account.id}`} label="Schedule lunch" locked={!hasBusinessFeatures(user)} /></div>
-      {canEditOffice && !account.isDemo && missingDetails.length > 0 ? <OfficeResearch id={account.id} name={account.name} address={[account.street,account.city,account.state,account.zip].join(", ")} /> : null}
       <nav aria-label="Account sections" className="mt-5 grid grid-cols-3 gap-1.5 rounded-2xl bg-slate-200/60 p-1.5 sm:grid-cols-6">
         {tabs.map((item) => (
           <BusinessFeatureLink locked={(item==="lunches"||item==="intelligence")&&!hasBusinessFeatures(user)} key={item} href={`/accounts/${account.id}?tab=${item}`} className={`flex min-h-11 min-w-0 items-center justify-center rounded-xl px-1 text-center text-xs font-medium capitalize sm:text-sm ${tab === item ? "bg-[#10263E] text-white" : "bg-white text-[#10263E]"}`}>
