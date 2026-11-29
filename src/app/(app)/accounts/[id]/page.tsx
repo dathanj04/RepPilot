@@ -56,6 +56,9 @@ export default async function AccountPage({
   const referral = canSeeIntelligence ? await loadReferralIntelligence(user.organizationId, account.id) : null;
   const canSeePlaybooks = tab === "overview" && hasBusinessFeatures(user) && !!(await prisma.account.findFirst({where:{id,...accountEditScope(user)},select:{id:true}}));
   const playbooks = canSeePlaybooks ? matchingPlaybooks(parseOrgSettings((await prisma.organization.findUniqueOrThrow({where:{id:user.organizationId},select:{settings:true}})).settings).outreachPlaybooks,account.specialty,{state:account.state,territoryId:account.territoryId}) : [];
+  const canEditOffice = !!(await prisma.account.findFirst({where:{id,...accountEditScope(user)},select:{id:true}}));
+  const officeWebsite = safeWebsiteUrl(account.website);
+  const missingDetails = [!account.phone?.trim() && "phone", !account.email?.trim() && "email", !officeWebsite && "website"].filter(Boolean);
   const directions = account.latitude != null && account.longitude != null
     ? directionsUrl({ lat: account.latitude, lng: account.longitude })
     : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${account.street}, ${account.city}, ${account.state} ${account.zip}`)}`;
@@ -63,27 +66,29 @@ export default async function AccountPage({
   return (
     <PageFrame
       title={account.name}
-      subtitle={`${account.street}, ${account.city}, ${account.state} ${account.zip} · ${account.specialty} · ${account.providerCount} providers`}
-      action={<Link href={`/accounts/${account.id}/check-in`} className="inline-flex h-12 items-center rounded-xl bg-[#19B78A] px-5 font-semibold text-[#06281f]">Check in</Link>}
+      subtitle={`${account.street}, ${account.city}, ${account.state} ${account.zip} · ${account.specialty} · ${account.providerCount} ${account.providerCount === 1 ? "provider" : "providers"}`}
     >
       {saved ? <p className="mb-3 rounded-xl bg-[#E7F8F3] px-3 py-2 text-sm">Check-in saved to this account.</p> : null}
       {notice ? <p className="mb-3 rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-slate-200">{notice}</p> : null}
       {account.isDemo ? <p className="mb-3 text-xs text-[#66758B]">Fictional demonstration office.</p> : null}
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-        <Action href={`tel:${account.phone ?? ""}`} label="Call" disabled={!account.phone} />
-        <Action href={`mailto:${account.email ?? ""}`} label="Email" disabled={!account.email} />
+      <div className="mb-3 grid grid-cols-2 gap-2">
+        <Action href={`/accounts/${account.id}/check-in`} label="Check in" primary />
         <Action href={directions} label="Directions" external />
-        <Action href={safeWebsiteUrl(account.website) || "#"} label="Website" disabled={!safeWebsiteUrl(account.website)} external />
-        <Action href={`/accounts/${account.id}/check-in`} label="Check In" primary />
-        <Action href={`/lunches/new?account=${account.id}`} label="Schedule Lunch" locked={!hasBusinessFeatures(user)}/>
       </div>
-      <div className="mt-4 flex gap-2 overflow-x-auto">
+      <div className="grid grid-cols-3 gap-2">
+        <Action href={`tel:${account.phone ?? ""}`} label="Call" disabled={!account.phone?.trim()} />
+        <Action href={`mailto:${account.email ?? ""}`} label="Email" disabled={!account.email?.trim()} />
+        <Action href={officeWebsite || "#"} label="Website" disabled={!officeWebsite} external />
+      </div>
+      {missingDetails.length > 0 ? <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[#66758B]"><span>Not on file: {missingDetails.join(", ")}.</span>{canEditOffice ? <Link href={`/accounts/${account.id}/edit`} className="inline-flex min-h-9 items-center font-semibold text-[#087f5b] underline underline-offset-2">Add office details</Link> : <span>Ask your manager to update this office.</span>}</div> : null}
+      <div className="mt-2"><Action href={`/lunches/new?account=${account.id}`} label="Schedule lunch" locked={!hasBusinessFeatures(user)} /></div>
+      <nav aria-label="Account sections" className="mt-5 grid grid-cols-3 gap-1.5 rounded-2xl bg-slate-200/60 p-1.5 sm:grid-cols-6">
         {tabs.map((item) => (
-          <BusinessFeatureLink locked={(item==="lunches"||item==="intelligence")&&!hasBusinessFeatures(user)} key={item} href={`/accounts/${account.id}?tab=${item}`} className={`h-9 shrink-0 rounded-full px-3 text-sm capitalize ${tab === item ? "bg-[#10263E] text-white" : "bg-white ring-1 ring-slate-200"}`}>
+          <BusinessFeatureLink locked={(item==="lunches"||item==="intelligence")&&!hasBusinessFeatures(user)} key={item} href={`/accounts/${account.id}?tab=${item}`} className={`flex min-h-11 min-w-0 items-center justify-center rounded-xl px-1 text-center text-xs font-medium capitalize sm:text-sm ${tab === item ? "bg-[#10263E] text-white" : "bg-white text-[#10263E]"}`}>
             {item}
           </BusinessFeatureLink>
         ))}
-      </div>
+      </nav>
       <div className="mt-4">
         {tab === "overview" ? (
           <div className="grid items-start gap-4 lg:grid-cols-2">
@@ -236,7 +241,7 @@ export default async function AccountPage({
           </div>
         ) : null}
       </div>
-      <Link href={`/accounts/${account.id}/edit`} className="mt-6 inline-flex h-11 items-center rounded-xl px-4 text-sm font-medium ring-1 ring-slate-200">Edit office</Link>
+      {canEditOffice ? <Link href={`/accounts/${account.id}/edit`} className="mt-6 inline-flex h-11 items-center rounded-xl px-4 text-sm font-medium ring-1 ring-slate-200">Edit office</Link> : null}
     </PageFrame>
   );
 }
@@ -246,8 +251,9 @@ function Card({ children }: { children: React.ReactNode }) {
 }
 
 function Action({ href, label, disabled, external, primary,locked=false }: { href: string; label: string; disabled?: boolean; external?: boolean; primary?: boolean;locked?:boolean }) {
-  const className = `grid h-12 place-items-center rounded-xl text-center text-sm font-medium ${primary ? "bg-[#19B78A] text-[#06281f]" : "bg-white ring-1 ring-slate-200"} ${disabled ? "pointer-events-none opacity-40" : ""}`;
+  const className = `grid min-h-11 min-w-0 place-items-center rounded-xl px-2 text-center text-sm font-medium ${primary ? "bg-[#19B78A] text-[#06281f]" : "bg-white ring-1 ring-slate-200"}`;
+  if (disabled) return <span aria-disabled="true" className="grid min-h-11 min-w-0 place-items-center rounded-xl border border-slate-200 bg-slate-100 px-2 text-center text-sm font-medium text-slate-500" title="Not on file">{label}</span>;
   if(locked)return <BusinessFeatureLink locked href={href} className={className}>{label}</BusinessFeatureLink>;
   if (external) return <a className={className} href={href} target="_blank" rel="noreferrer">{label}</a>;
-  return <Link className={className} href={disabled ? "#" : href}>{label}</Link>;
+  return <Link className={className} href={href}>{label}</Link>;
 }

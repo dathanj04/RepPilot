@@ -29,7 +29,7 @@ export async function PrepareVisit({
       regenerate={
         <form action={regenerateBriefAction}>
           <input type="hidden" name="accountId" value={accountId} />
-          <button type="submit" className="h-10 rounded-xl bg-white px-3 text-sm font-medium ring-1 ring-slate-200">Regenerate</button>
+          <button type="submit" className="min-h-11 whitespace-nowrap rounded-xl bg-white px-3 text-sm font-medium ring-1 ring-slate-200">Regenerate</button>
         </form>
       }
     />

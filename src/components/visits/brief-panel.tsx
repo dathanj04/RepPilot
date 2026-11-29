@@ -26,12 +26,12 @@ export function BriefPanel({
 
   return (
     <section id="brief" className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
-      <div className="flex items-start justify-between gap-3">
-        <div>
+      <div className="flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-3">
+        <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wide text-[#19B78A]">Prepare for visit</p>
           <h2 className="mt-1 text-lg font-semibold text-[#10263E]">Your recommended conversation</h2>
         </div>
-        {regenerate}
+        <div className="shrink-0 self-start">{regenerate}</div>
       </div>
       <p className="mt-3 text-sm">{brief.summary}</p>
       <div className="mt-3 rounded-xl bg-[#F5F7FA] p-3 text-sm">
