@@ -8,6 +8,7 @@ export function LegalLinks() {
     <Link className="underline underline-offset-4" href="/privacy">Privacy policy</Link>
     <Link className="underline underline-offset-4" href="/support">Support</Link>
     <Link className="underline underline-offset-4" href="/delete-account">Delete account</Link>
+    <Link className="underline underline-offset-4" href="/delete-data">Request data deletion</Link>
   </nav>;
 }
 
