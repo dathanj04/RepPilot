@@ -7,6 +7,7 @@ import { consumeSharedRateLimit } from "@/lib/domain/rate-limit-store";
 import { appointmentTravelWarnings, formatDriveDuration } from "@/lib/maps/provider";
 import { computeDrive, searchPlaces } from "@/lib/maps/service";
 import { findDuplicateAccount } from "@/lib/services/accounts";
+import { lookupPublicOfficePhone } from "./office-enrichment";
 import { mapsServiceConfigured } from "@/lib/maps-config";
 
 import { placesInArea, validSearchArea, type SearchArea } from "./search-area";
@@ -109,6 +110,7 @@ export async function addDiscoveredAccountAction(formData: FormData) {
     zip: data.zip,
   });
   if (duplicate) return { error: "An office with this name and address is already in your organization.", accountId: duplicate.id };
+  const enriched = await lookupPublicOfficePhone(data,user.organizationId).catch(()=>null);
   const accountId = await prisma.$transaction(async tx => {
     const account = await tx.account.create({
     data: {
@@ -123,6 +125,7 @@ export async function addDiscoveredAccountAction(formData: FormData) {
       latitude: data.latitude,
       longitude: data.longitude,
       status: "ACTIVE",
+      ...(enriched ? {phone:enriched.phone} : {}),
     },
   });
     await tx.accountAssignment.create({
@@ -135,7 +138,7 @@ export async function addDiscoveredAccountAction(formData: FormData) {
       action: "account.created",
       entityType: "Account",
       entityId: account.id,
-      metadata: { name: data.name, source: "places" },
+      metadata: { name: data.name, source: "places", ...(enriched ? {enrichmentSource:enriched.source,npi:enriched.npi,fields:["phone"]} : {}) },
     },
   });
     return account.id;
