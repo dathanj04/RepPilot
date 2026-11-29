@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [deploy/vercel-test]
-    paths: ['.github/workflows/android-release.yml']
+    paths: ['.github/workflows/android-release.yml', 'android/**']
 permissions:
   contents: read
 jobs:
@@ -49,10 +49,10 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$key"
           bundle=android/app/build/outputs/bundle/release/app-release.aab
           mkdir -p release
-          jarsigner -keystore "$key" -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEY_PASSWORD -signedjar release/RepPilot-1.0.0-release.aab "$bundle" "$ANDROID_KEY_ALIAS"
-          jarsigner -verify release/RepPilot-1.0.0-release.aab | tee "$RUNNER_TEMP/signature-check.txt"
+          jarsigner -keystore "$key" -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEY_PASSWORD -signedjar release/RepPilot-1.0.1-release.aab "$bundle" "$ANDROID_KEY_ALIAS"
+          jarsigner -verify release/RepPilot-1.0.1-release.aab | tee "$RUNNER_TEMP/signature-check.txt"
           grep -F 'jar verified.' "$RUNNER_TEMP/signature-check.txt"
-          sha256sum release/RepPilot-1.0.0-release.aab > release/SHA256SUMS.txt
+          sha256sum release/RepPilot-1.0.1-release.aab > release/SHA256SUMS.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: RepPilot-Android-signed-release
