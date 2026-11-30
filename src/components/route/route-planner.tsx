@@ -11,7 +11,7 @@ import { directionsUrl } from "@/lib/domain/distance";
 export type PlannerOffice = {id:string;name:string;address:string;lat:number|null;lng:number|null;lastVisit:string|null;lastReferral:string|null;nextFollowUp:string|null;crm:string;tasks:string[];topic:string|null};
 type Saved = {id:string;updatedAt:string;name:string;date:string;planning:SavedPlanning|null;legacy:{accountId:string;name:string;address:string;lat:number|null;lng:number|null}[]};
 type Draft = {id:string|null;updatedAt:string|null;name:string;departure:string;workEnd:string;breakStart:string;breakEnd:string;start:RoutePoint|null;end:RoutePoint|null;stops:PlannedStop[]};
-const field="min-h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm";
+const field="min-h-11 w-full min-w-0 max-w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm";
 const button="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium disabled:opacity-40";
 const local=(value:string)=>{const d=new Date(value);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
 const point=(o:PlannerOffice):RoutePoint|null=>o.lat==null||o.lng==null?null:{key:o.id,accountId:o.id,name:o.name,address:o.address,lat:o.lat,lng:o.lng};
@@ -120,7 +120,7 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
   }
   const first=draft.stops[0];
   const navigation=first?directionsUrl({lat:first.lat,lng:first.lng}):null;
-  return <div className="route-workspace mx-auto max-w-3xl px-4 pt-4 pb-36">
+  return <div className="route-workspace mx-auto w-full min-w-0 max-w-3xl px-3 pt-3 pb-6 sm:px-4">
     <div className="mb-4 flex items-center justify-between"><h1 className="text-2xl font-semibold">Routes</h1><Link href="/map" className={button}><MapIcon className="size-4"/>Map</Link></div>
     <div role="tablist" aria-label="Route views" className="mb-4 grid grid-cols-2 rounded-xl bg-slate-200/70 p-1">
       {(["current","saved"]as const).map(t=><button key={t} role="tab" aria-selected={tab===t} onClick={()=>setTab(t)} className={"min-h-11 rounded-lg text-sm font-semibold "+(tab===t?"bg-white shadow-sm":"text-slate-500")}>{t==="current"?"Current Route":"Saved Routes"}</button>)}
@@ -143,10 +143,10 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
         <form className="flex gap-2" onSubmit={e=>{e.preventDefault();void geocode();}}><input className={field} aria-label="Search street address" placeholder="Street address, city, state" value={address} onChange={e=>setAddress(e.target.value)} required/><button disabled={busy} className={button}>Find</button></form>
         {target!=="stop"?<button className={button} disabled={busy} onClick={()=>{if(!navigator.geolocation){setMessage("Location is unavailable. Enter an address.");return;}setBusy(true);navigator.geolocation.getCurrentPosition(p=>{add({key:"device",accountId:null,name:"My location",address:"Device location",lat:p.coords.latitude,lng:p.coords.longitude});setBusy(false);},()=>{setMessage("Location access failed. Enter an address instead.");setBusy(false);},{enableHighAccuracy:true,timeout:15000,maximumAge:0});}}>Use my location</button>:null}
       </section>:null}
-      <section className="mb-4 space-y-3 rounded-2xl border bg-white p-4">
+      <section className="mb-3 min-w-0 space-y-2 rounded-2xl border bg-white p-3">
         <label className="block text-xs font-medium">Route name<input className={field+" mt-1"} value={draft.name} onChange={e=>update({...draft,name:e.target.value})}/></label>
-        <div className="grid grid-cols-2 gap-2"><label className="text-xs">Date & departure<input type="datetime-local" className={field+" mt-1"} value={draft.departure} onChange={e=>{const value=e.target.value,day=value.slice(0,10),previous=draft.departure.slice(0,10);const shift=(date:string)=>value&&date.startsWith(previous+"T")?day+date.slice(10):date;update({...draft,departure:value,workEnd:shift(draft.workEnd),breakStart:shift(draft.breakStart),breakEnd:shift(draft.breakEnd)});}}/></label><label className="text-xs">Working hours end<input type="datetime-local" className={field+" mt-1"} value={draft.workEnd} onChange={e=>update({...draft,workEnd:e.target.value})}/></label></div>
-        <p className="text-xs text-slate-500">Inputs use this device’s time zone. Arrival times display in {timezone}.</p>
+        <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2"><label className="block min-w-0 text-xs">Date & departure<input type="datetime-local" className={field+" mt-1"} value={draft.departure} onChange={e=>{const value=e.target.value,day=value.slice(0,10),previous=draft.departure.slice(0,10);const shift=(date:string)=>value&&date.startsWith(previous+"T")?day+date.slice(10):date;update({...draft,departure:value,workEnd:shift(draft.workEnd),breakStart:shift(draft.breakStart),breakEnd:shift(draft.breakEnd)});}}/></label><label className="block min-w-0 text-xs">Working hours end<input type="datetime-local" className={field+" mt-1"} value={draft.workEnd} onChange={e=>update({...draft,workEnd:e.target.value})}/></label></div>
+        <p className="text-xs text-slate-500">Device time · arrivals: {timezone}.</p>
         <div className="flex items-center justify-between gap-2"><div className="min-w-0"><p className="text-xs text-slate-500">Start</p><p className="truncate text-sm font-medium">{draft.start?.name??"Choose a starting location"}</p></div><button className={button} onClick={()=>{setTarget("start");setAdding(true);}}>Set start</button></div>
         <details><summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">End location & lunch break</summary>
           <div className="space-y-2"><button className={button} onClick={()=>{setTarget("end");setAdding(true);}}>Set ending location</button>{draft.end?<div className="flex items-center justify-between text-sm">{draft.end.name}<button className={button} onClick={()=>update({...draft,end:null})}>Remove end</button></div>:<p className="text-xs text-slate-500">Ends at the final office. Optimization keeps that final office fixed.</p>}
@@ -177,16 +177,16 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
           </div>:null}</details>
         </li>;
       })}</ol>
-      {!draft.stops.length?<div className="rounded-2xl border border-dashed p-8 text-center text-sm text-slate-500">Create your route by adding offices above or selecting map pins. Up to 20 visits per route.</div>:null}
+      {!draft.stops.length?<div className="rounded-2xl border border-dashed p-4 text-center text-sm text-slate-500">Create your route by adding offices above or selecting map pins. Up to 20 visits per route.</div>:null}
       {road?<section className="mt-4 rounded-2xl bg-[#10263E] p-4 text-white"><h2 className="font-semibold">Route totals</h2><div className="mt-3 grid grid-cols-2 gap-3 text-sm"><p>{Math.ceil(road.durationSeconds/60)} min driving</p><p>{(road.distanceMeters/1609.344).toFixed(1)} miles</p><p>{Math.round(road.visitSeconds/60)} min visits</p><p>Finish {time(road.completedAt)}</p></div><p className="mt-3 text-xs text-slate-300">TomTom road estimates with traffic. Times may change during the day.</p>{road.warnings.map(w=><p key={w} role="alert" className="mt-2 text-sm text-amber-200">{w}</p>)}</section>:null}
       {draft.id&&savedClean?<Link className={button+" mt-3 w-full"} href={"/map?route="+draft.id}>View numbered route on map</Link>:null}
-      <div className="route-action-bar fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 gap-1 border-t bg-white/95 px-2 pt-2 pb-[calc(.5rem+env(safe-area-inset-bottom))] shadow-lg md:left-64">
+      {draft.stops.length>0?<div className="route-action-bar mt-4 grid grid-cols-2 gap-2 rounded-2xl border bg-white p-2 sm:grid-cols-5">
         {navigation?<a className="grid min-h-12 place-items-center rounded-xl bg-[#19B78A] text-xs font-bold text-[#06281f]" href={navigation} target="_blank" rel="noreferrer"><Navigation className="size-4"/>GO</a>:<button disabled className={button}>GO</button>}
         <button className={button+" px-1 text-[10px]"} disabled={busy||draft.stops.length<2} onClick={()=>void optimize()}>OPTIMIZE</button>
         <button className={button+" px-1 text-[10px]"} disabled={busy||!draft.stops.length} onClick={()=>void save()}>{busy?"WAIT":"SAVE"}</button>
         <button className={button+" px-1 text-[10px]"} disabled={busy} onClick={()=>{if(confirm("Clear this draft? Saved routes are kept."))update(blank());}}>CLEAR</button>
         <button className={button+" px-1 text-[10px]"} disabled={busy||!savedClean} onClick={()=>void calendar()}>CALENDAR</button>
-      </div>
+      </div>:null}
     </fieldset></>}
   </div>;
 }
