@@ -73,11 +73,13 @@ export async function processDueReminders(
       kind: reminder.kind as ReminderKind,
       bookingStatus: booking.status,
       confirmedAt: booking.confirmedAt,
+      startsAt: booking.slotStartsAt,
+      now,
     });
     if (action === "skip") {
       await db.lunchReminder.update({
         where: { id: reminder.id },
-        data: { status: "SKIPPED", sentAt: now },
+        data: { status: "SKIPPED", sentAt: null },
       });
       results.push({ id: reminder.id, status: "skipped" });
       continue;

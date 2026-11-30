@@ -91,6 +91,7 @@ export async function deliverEmail(email: OutboundEmail) {
     await reportOperationalAlert("email.failed", error || "delivery failed", {
       organizationId: email.organizationId,
       idempotencyKey: email.idempotencyKey,
+      ...(email.idempotencyKey.startsWith("reminder:") ? {route:"/api/cron/reminders",method:"POST"} : {}),
     });
   }
 

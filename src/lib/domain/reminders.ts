@@ -37,10 +37,13 @@ export function reminderAction(input: {
   kind: ReminderKind;
   bookingStatus: string;
   confirmedAt: Date | null;
+  startsAt?: Date;
+  now?: Date;
 }): "send" | "skip" {
   // Only approved, active bookings can generate scheduled emails. This
   // prevents stale reminders for completed or awaiting-approval lunches.
   if (!["SCHEDULED", "CONFIRMED"].includes(input.bookingStatus)) return "skip";
+  if (input.startsAt && input.now && input.startsAt.getTime() <= input.now.getTime()) return "skip";
   if (
     (input.kind === "FORTY_EIGHT_HOUR" || input.kind === "NONRESPONSE_24H") &&
     input.confirmedAt

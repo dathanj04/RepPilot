@@ -29,3 +29,12 @@ describe("lunch reminder lifecycle safety", () => {
     }
   });
 });
+
+it("skips every pre-appointment reminder once the appointment starts, even if still scheduled",()=>{
+ const startsAt=new Date("2026-11-29T18:00:00Z");
+ for(const kind of kinds) for(const bookingStatus of ["SCHEDULED","CONFIRMED"]){
+  expect(reminderAction({kind,bookingStatus,confirmedAt:null,startsAt,now:new Date("2026-11-30T01:10:00Z")})).toBe("skip");
+  expect(reminderAction({kind,bookingStatus,confirmedAt:null,startsAt,now:startsAt})).toBe("skip");
+  expect(reminderAction({kind,bookingStatus,confirmedAt:null,startsAt,now:new Date("2026-11-29T17:59:00Z")})).toBe("send");
+ }
+});
