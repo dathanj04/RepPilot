@@ -1,3 +1,4 @@
+import { preserveTrial } from "../domain/trial-identity";
 import { randomBytes } from "node:crypto";
 import { compare, hash } from "bcryptjs";
 import type { Db } from "../db";
@@ -40,6 +41,10 @@ export async function fulfillAccountDeletion(db: Db, input: { userId: string; ac
   const completedAt = new Date();
   const requestId = await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT id FROM "User" WHERE id=${user.id} FOR UPDATE`;
+    const current = await tx.user.findUniqueOrThrow({where:{id:user.id}});
+    if (isDeletedAccount(current)) {const prior=await tx.accountDeletionRequest.findUniqueOrThrow({where:{userId:user.id}});return prior.id;}
+    const subscriptions=await tx.subscription.findMany({where:{organization:{isDemo:false,memberships:{some:{userId:user.id,role:{key:"ORG_ADMIN"}}}},trialStartedAt:{not:null},trialEndsAt:{not:null}},select:{trialStartedAt:true,trialEndsAt:true},orderBy:{trialStartedAt:"asc"}});
+    for(const sub of subscriptions) if(sub.trialStartedAt && sub.trialEndsAt) await preserveTrial(tx,current.email,{trialStartedAt:sub.trialStartedAt,trialEndsAt:sub.trialEndsAt});
     await tx.userMfa.deleteMany({ where: { userId: user.id } });
     await tx.passwordResetToken.deleteMany({ where: { userId: user.id } });
     await tx.calendarConnection.deleteMany({ where: { userId: user.id } });
@@ -59,6 +64,9 @@ export async function fulfillAccountDeletion(db: Db, input: { userId: string; ac
       data: {
         email: `deleted-${user.id}@deleted.invalid`,
         name: DELETED_NAME,
+        billingName: null,
+        billingEmail: null,
+        billingPlanPreference: null,
         phone: null,
         title: null,
         passwordHash,

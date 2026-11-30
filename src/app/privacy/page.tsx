@@ -6,7 +6,7 @@ export const metadata = { title: "Privacy policy" };
 
 export default function PrivacyPage() {
   return <PublicPage title="Privacy policy">
-    <p>Updated November 17, 2026. RepPilot AI is operated by {LEGAL_OPERATOR_NAME}. Contact <a className="underline" href={SUPPORT_MAILTO}>{SUPPORT_EMAIL}</a> about privacy, access, corrections, or deletion.</p>
+    <p>Updated November 29, 2026. RepPilot AI is operated by {LEGAL_OPERATOR_NAME}. Contact <a className="underline" href={SUPPORT_MAILTO}>{SUPPORT_EMAIL}</a> about privacy, access, corrections, or deletion.</p>
     <section className="space-y-2"><h2 className="text-xl font-semibold">Information used by RepPilot</h2>
       <p>Account information includes your name, email, password hash, optional phone and job title, timezone, organization membership, and role. RepPilot also stores business records you or your organization enter: practice and business-contact details, visit notes, follow-ups, routes, appointments, lunch requests, meal-policy reviews, spending records, and uploaded receipts.</p>
       <p>Sessions, access logs, security audit records, and email-delivery metadata support sign-in, troubleshooting, and abuse prevention. Outgoing email bodies are not retained in delivery records by the current sender; older copies require the data-redaction migration to be applied.</p>
@@ -24,6 +24,7 @@ export default function PrivacyPage() {
     <section className="space-y-2"><h2 className="text-xl font-semibold">Retention and deletion</h2>
       <p>Account and organization records are kept while they are needed to provide the service. You can initiate account deletion in Settings or through the <Link href="/delete-account" className="underline">account-deletion page</Link>, including after uninstalling the app. Submitting a request does not mean deletion is already complete.</p>
       <p>Confirming your password removes your sign-in, profile, calendar connections, notifications, and AI records, and signs you out. Practice, visit, meeting, lunch, and spending records your organization keeps remain available to that organization. Your name on those records is replaced with Deleted user. Other members’ accounts are not deleted.</p>
+      <p>To prevent repeated free trials, RepPilot retains a keyed, pseudonymous identifier derived from your normalized email address and the original trial start and end dates after account deletion. This limited record is retained while the one-trial-per-email policy applies, is not used for marketing, and is subject to applicable privacy rights. Contact support about retention or deletion rights.</p>
       <p>Backup copies, and messages or events already held by an email or calendar provider, are cleared within {DELETION_PROCESSING_DAYS} days where that provider allows it. {SUPPORT_EMAIL} is the operator for that remaining cleanup. Contact support for the backup-retention schedule.</p>
     </section>
     <section className="space-y-2"><h2 className="text-xl font-semibold">Your choices and account security</h2>

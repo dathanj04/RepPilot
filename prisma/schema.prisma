@@ -1094,3 +1094,10 @@ model OperationalEvent {
   lastSeenAt DateTime @default(now())
   @@index([lastSeenAt])
 }
+
+// Minimal pseudonymous anti-abuse record; independent of deleted profiles.
+model TrialIdentity {
+  emailDigest String @id
+  trialStartedAt DateTime
+  trialEndsAt DateTime
+}

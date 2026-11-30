@@ -1,4 +1,4 @@
-import { newTrial } from "./domain/trial";
+import { claimTrial, trialEmailDigest } from "./domain/trial-identity";
 import { hash } from "bcryptjs";
 import { prisma } from "./db";
 import { clearPreviewSession, getSession } from "./session";
@@ -43,7 +43,7 @@ export async function createOrganizationAccount(input: {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Enter a valid email." };
   if (password.length < 8) return { error: "Use at least 8 characters for the password." };
 
-  const attempts = await consumeSharedRateLimit(prisma, `signup:${email}`, 5, 15 * 60_000);
+  const attempts = await consumeSharedRateLimit(prisma, `signup:${trialEmailDigest(email)}`, 5, 15 * 60_000);
   if (!attempts.ok) return { error: "Too many attempts. Wait a few minutes and try again." };
 
   await ensureRoles();
@@ -72,8 +72,9 @@ export async function createOrganizationAccount(input: {
     await tx.organizationMembership.create({
       data: { organizationId: organization.id, userId: user.id, roleId: role.id },
     });
+    const trial = await claimTrial(tx, email);
     await tx.subscription.create({
-      data: { organizationId: organization.id, plan: "basic", status: "trialing", ...newTrial() },
+      data: { organizationId: organization.id, plan: "basic", status: "trialing", ...trial },
     });
     return { userId: user.id, organizationId: organization.id };
   });
