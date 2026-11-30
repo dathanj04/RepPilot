@@ -1,3 +1,6 @@
+import { CalendarExport } from "@/components/lunches/calendar-export";
+import { createLunchCalendarIcs } from "@/lib/domain/lunch-calendar";
+import { emailOwnCalendar } from "@/lib/actions/calendar-export";
 import {CancelLunchForm} from "@/components/lunches/cancel-form";
 import { recoverOfficeReminderAction } from "@/lib/actions/reminder-recovery";
 import {canEditTeamRecords} from "@/lib/permissions";
@@ -120,13 +123,19 @@ export default async function LunchDetailPage({
             <p className="mt-2 text-xs text-[#66758B]">The office requested a time you offered. Approving places it on your RepPilot calendar. It is only a tentative hold until then.</p>
           </form>
         ) : null}
-        {["SCHEDULED", "CONFIRMED"].includes(lunch.status) ? (
-          <div className="mt-4">
-            <a href={`/api/lunches/${lunch.id}/calendar`} download
-              className="inline-flex min-h-11 items-center rounded-xl border border-[#10263E] px-4 py-2 text-sm font-semibold text-[#10263E] hover:bg-slate-50">
-              Download calendar event (.ics)
-            </a>
-            <p className="mt-2 text-xs text-[#66758B]">Save this event to Apple, Google, or Outlook Calendar. This is a manual download; RepPilot has not automatically added it to an external calendar.</p>
+        {["SCHEDULED", "CONFIRMED"].includes(lunch.status) && (canEditTeamRecords(user.roleKey)||lunch.representativeId===user.id) ? (
+          <div className="mt-4 space-y-2">
+            <CalendarExport id={lunch.id} ics={createLunchCalendarIcs({
+              id:lunch.id, officeName:lunch.account.name,purpose:lunch.purpose,
+              startsAt:lunch.slotStartsAt,endsAt:lunch.slotEndsAt,updatedAt:lunch.updatedAt,
+              location:[lunch.account.street,lunch.account.city,lunch.account.state,lunch.account.zip].filter(Boolean).join(", "),
+              attendeeCount:attendees,confirmed:lunch.status==="CONFIRMED",
+            })}/>
+            <form action={emailOwnCalendar}>
+              <input type="hidden" name="bookingId" value={lunch.id}/>
+              <button type="submit" className="min-h-11 rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold">Email calendar file to me</button>
+            </form>
+            <p className="text-xs text-[#66758B]">Open the calendar attachment from your email if your device cannot share or download it. No event is added automatically and no office invitation is sent.</p>
           </div>
         ) : null}
         <p className="mt-1 text-sm">{lunch.purpose}</p>
