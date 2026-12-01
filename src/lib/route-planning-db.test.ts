@@ -46,6 +46,19 @@ describe.skipIf(process.env.ROUTE_DB_INTEGRATION!=="true")("route persistence in
   expect(await planningToCalendarAction(routeId)).toEqual({ok:true});expect(await planningToCalendarAction(routeId)).toEqual({ok:true});
   expect(await prisma.calendarEventMapping.count({where:{organizationId:actor.organizationId,externalEventId:{startsWith:"route:"+routeId+":"}}})).toBe(16);
  });
+ it("saves mixed and route-only stops without creating accounts",async()=>{
+ const before=await prisma.account.count({where:{organizationId:actor.organizationId}});
+ const prospect={key:"prospect-test",accountId:null,name:"Unsaved Clinic",address:"100 Main, Plano, TX",lat:33.2,lng:-96.2,minutes:30,locked:false,appointment:null};
+ for(const stops of [[prospect],[plan.stops[0],prospect]]){
+ const r=await savePlanningAction({...plan,start:prospect,stops},null,null);if("error"in r)throw Error(r.error);
+ const saved=await prisma.dailyRoute.findUniqueOrThrow({where:{id:r.id},include:{stops:true}});
+ expect((saved.planning as unknown as RoutePlanning).stops).toHaveLength(stops.length);
+ expect(saved.stops).toHaveLength(stops.filter(s=>s.accountId).length);
+ expect(await planningToCalendarAction(r.id)).toEqual({ok:true});
+ expect(await deletePlanningAction(r.id)).toEqual({ok:true});
+ }
+ expect(await prisma.account.count({where:{organizationId:actor.organizationId}})).toBe(before);
+ });
  it("duplicates independently then deletes only the owned copy",async()=>{
   const r=await savePlanningAction({...plan,name:"Copy"},null,null);if("error"in r)throw Error(r.error);expect(r.id).not.toBe(routeId);expect(await planningToCalendarAction(r.id)).toEqual({ok:true});expect(await deletePlanningAction(r.id)).toEqual({ok:true});expect(await prisma.dailyRoute.count({where:{id:routeId}})).toBe(1);expect(await prisma.calendarEventMapping.count({where:{externalEventId:{startsWith:"route:"+r.id+":"}}})).toBe(0);
  });

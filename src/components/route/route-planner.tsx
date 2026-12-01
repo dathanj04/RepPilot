@@ -6,6 +6,9 @@ import {BusinessFeatureLink} from "@/components/billing/feature-link";
 import { Plus, GripVertical, LockKeyhole, Trash2, Copy, Navigation, Sparkles, Map as MapIcon, Pencil } from "lucide-react";
 import { evaluatePlanningAction, savePlanningAction, deletePlanningAction, geocodeRoutePointAction, planningToCalendarAction } from "@/lib/route-planning-actions";
 import { planningSchema, type RoutePlanning, type RoutePoint, type PlannedStop, type RoadResult, type SavedPlanning } from "@/lib/domain/route-planning";
+import { searchPlacesAction } from "@/lib/maps/actions";
+import type { PlaceCandidate } from "@/lib/maps/provider";
+import { discoveredRoutePoint, sameRouteLocation } from "@/lib/domain/discovered-route-point";
 import { directionsUrl } from "@/lib/domain/distance";
 
 export type PlannerOffice = {id:string;name:string;address:string;lat:number|null;lng:number|null;lastVisit:string|null;lastReferral:string|null;nextFollowUp:string|null;crm:string;tasks:string[];topic:string|null};
@@ -26,7 +29,7 @@ function toPlan(d:Draft):RoutePlanning {
   return planningSchema.parse({version:1,name:d.name,departure:new Date(d.departure).toISOString(),workEnd:new Date(d.workEnd).toISOString(),breakStart:d.breakStart?new Date(d.breakStart).toISOString():null,breakEnd:d.breakEnd?new Date(d.breakEnd).toISOString():null,start:d.start,end:d.end,stops:d.stops});
 }
 
-export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,requestedRoute,addAccountId,priorityAccountIds=[],businessAccess=true}:{businessAccess?:boolean;userId:string;timezone:string;workStart:string;workEnd:string;offices:PlannerOffice[];routes:Saved[];requestedRoute:string|null;addAccountId:string|null;priorityAccountIds?:string[]}) {
+export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,requestedRoute,addAccountId,addPlace=null,priorityAccountIds=[],businessAccess=true}:{businessAccess?:boolean;userId:string;timezone:string;workStart:string;workEnd:string;offices:PlannerOffice[];routes:Saved[];requestedRoute:string|null;addAccountId:string|null;addPlace?:RoutePoint|null;priorityAccountIds?:string[]}) {
   const today=local(new Date().toISOString()).slice(0,10);
   const blank=():Draft=>({id:null,updatedAt:null,name:"My route",departure:today+"T"+workStart,workEnd:today+"T"+workEnd,breakStart:"",breakEnd:"",start:null,end:null,stops:[]});
   const [draft,setDraft]=useState<Draft>(blank);
@@ -36,6 +39,9 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
   const [target,setTarget]=useState<"stop"|"start"|"end">("stop");
   const [search,setSearch]=useState("");
   const [address,setAddress]=useState("");
+  const [placeQuery,setPlaceQuery]=useState("");
+  const [placeResults,setPlaceResults]=useState<PlaceCandidate[]>([]);
+  const [placeMessage,setPlaceMessage]=useState("");
   const [road,setRoad]=useState<RoadResult|null>(null);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
@@ -46,20 +52,26 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
   const dragging=useRef<number|null>(null);
   const [dragIndex,setDragIndex]=useState<number|null>(null);
   const storageKey="reppilot-route-draft-v1:"+userId;
-  const refs=useRef({offices,routes,requestedRoute,addAccountId});
-  refs.current={offices,routes,requestedRoute,addAccountId};
+  const refs=useRef({offices,routes,requestedRoute,addAccountId,addPlace});
+  refs.current={offices,routes,requestedRoute,addAccountId,addPlace};
   useEffect(()=>{
     revision.current++;
-    const {routes,offices,requestedRoute,addAccountId}=refs.current;
+    const {routes,offices,requestedRoute,addAccountId,addPlace}=refs.current;
     let value:Draft=blank();
     try {const cached=JSON.parse(localStorage.getItem(storageKey)||"null") as Draft|null;if(cached&&Array.isArray(cached.stops)&&cached.stops.length<=20&&typeof cached.departure==="string") value=cached;} catch {}
     const selected=requestedRoute?routes.find(r=>r.id===requestedRoute):null;
     if(selected) value=fromSaved(selected);
     if(addAccountId){const office=offices.find(o=>o.id===addAccountId),p=office?point(office):null;if(p&&!value.stops.some(s=>s.accountId===addAccountId)&&value.stops.length<20){value={...value,start:value.start??p,stops:[...value.stops,stop(p)]};}}
-    setSaved(routes);setDraft(value);setRoad(selected?.planning?.road??null);setSavedClean(Boolean(selected&&!addAccountId));setReady(true);
+    if(addPlace){const existing=offices.map(point).find(p=>p&&sameRouteLocation(p,addPlace));const p=existing??addPlace;
+      if(value.stops.some(s=>sameRouteLocation(s,p)))setMessage("That office is already in this route.");
+      else if(value.stops.length>=20)setMessage("This planner supports up to 20 offices.");
+      else value={...value,start:value.start??p,stops:[...value.stops,stop(p)]};
+      try{localStorage.setItem(storageKey,JSON.stringify(value));const url=new URL(window.location.href);url.searchParams.delete("place");window.history.replaceState(null,"",url.pathname+url.search);}catch{}
+    }
+    setSaved(routes);setDraft(value);setRoad(addPlace?null:selected?.planning?.road??null);setSavedClean(Boolean(selected&&!addAccountId&&!addPlace));setReady(true);
     // Restore on account or saved-route navigation; ordinary edits stay in client state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[storageKey,requestedRoute,addAccountId]);
+  },[storageKey,requestedRoute,addAccountId,addPlace]);
   useEffect(()=>{if(ready)try{localStorage.setItem(storageKey,JSON.stringify(draft));}catch{setMessage("Device draft storage is unavailable. Save the route to keep it.");}},[draft,ready,storageKey]);
   function update(next:Draft){revision.current++;setDraft(next);setRoad(null);setSavedClean(false);setMessage("");}
   const signature=JSON.stringify(draft);
@@ -76,7 +88,7 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[signature,ready]);
   const time=(iso:string)=>new Date(iso).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:timezone});
-  function add(p:RoutePoint){if(target==="start")update({...draft,start:p});else if(target==="end")update({...draft,end:p});else{if(draft.stops.length>=20){setMessage("This planner supports up to 20 offices.");return;}if(draft.stops.some(s=>s.key===p.key)){setMessage("That office is already in this route.");return;}update({...draft,start:draft.start??p,stops:[...draft.stops,stop(p)]});}setAdding(false);setSearch("");setAddress("");}
+  function add(p:RoutePoint){if(target==="start")update({...draft,start:p});else if(target==="end")update({...draft,end:p});else{if(draft.stops.length>=20){setMessage("This planner supports up to 20 offices.");return;}if(draft.stops.some(s=>sameRouteLocation(s,p))){setMessage("That office is already in this route.");return;}update({...draft,start:draft.start??p,stops:[...draft.stops,stop(p)]});}setAdding(false);setSearch("");setAddress("");}
   function move(from:number,to:number){
     if(from===to||to<0||to>=draft.stops.length)return;
     const low=Math.min(from,to),high=Math.max(from,to);
@@ -98,6 +110,11 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
   function open(r:Saved){revision.current++;setDraft(fromSaved(r));setRoad(r.planning?.road??null);setSavedClean(true);setTab("current");setMessage("");}
   async function calendar(){if(!draft.id||!savedClean){setMessage("Save your latest route changes first.");return;}setBusy(true);try{const r=await planningToCalendarAction(draft.id);setMessage("error"in r?r.error:"Visits added to your RepPilot calendar. Existing lunch events were preserved.");}catch{setMessage("Calendar could not be updated.");}finally{setBusy(false);}}
   async function geocode(){setBusy(true);try{const r=await geocodeRoutePointAction(address);if("error"in r)setMessage(r.error);else add(r.point);}catch{setMessage("Address search failed.");}finally{setBusy(false);}}
+  async function findNewPlaces(){
+    setBusy(true);setPlaceResults([]);setPlaceMessage("");
+    try{const result=await searchPlacesAction(placeQuery,null,null);setPlaceResults(result.places);setPlaceMessage(result.places.length?result.places.length+" offices found. Select one to add it without saving an account.":result.message);}
+    catch{setPlaceMessage("Office search failed. Try again or enter an address.");}finally{setBusy(false);}
+  }
   function addPriorities(){
     const available = priorityAccountIds.flatMap(id => { const office=offices.find(o=>o.id===id); const p=office?point(office):null; return p?[p]:[]; });
     const additions = available.filter(p=>!draft.stops.some(s=>s.accountId===p.accountId||s.key===p.key)).slice(0,Math.max(0,20-draft.stops.length)).map(stop);
@@ -140,6 +157,11 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
         <div className="flex justify-between"><h2 className="font-semibold">{target==="stop"?"Add visit":target==="start"?"Starting location":"Ending location"}</h2><button className="min-h-11 px-3" onClick={()=>setAdding(false)}>Close</button></div>
         <input className={field} aria-label="Search saved accounts" placeholder="Search saved accounts" value={search} onChange={e=>setSearch(e.target.value)}/>
         <ul className="max-h-52 overflow-y-auto">{offices.filter(o=>o.name.toLowerCase().includes(search.toLowerCase())).slice(0,100).map(o=><li key={o.id}><button className="min-h-11 w-full border-b py-2 text-left text-sm disabled:text-slate-400" disabled={!point(o)||busy} onClick={()=>add(point(o)!)}>{o.name}{!point(o)?" · needs coordinates":""}</button></li>)}</ul>
+        <div className="border-t pt-3 space-y-2"><p className="text-sm font-semibold">Find new offices — no account needed</p>
+          <form className="flex gap-2" onSubmit={e=>{e.preventDefault();void findNewPlaces();}}><input className={field} aria-label="Find new offices" placeholder="Specialty or clinic, city, state" value={placeQuery} onChange={e=>setPlaceQuery(e.target.value)} required minLength={3} maxLength={120}/><button className={button} disabled={busy}>Search</button></form>
+          {placeMessage?<p role="status" className="text-xs text-slate-600">{placeMessage}</p>:null}
+          <ul className="max-h-60 overflow-y-auto">{placeResults.map((place,i)=>{const p=discoveredRoutePoint(place);if(!p)return null;return <li key={p.key+"-"+i}><button type="button" className="w-full border-b py-2 text-left text-sm" onClick={()=>add(offices.map(point).find(o=>o&&sameRouteLocation(o,p))??p)}><span className="block font-medium">{p.name}</span><span className="block text-xs text-slate-500">{p.address}</span></button></li>;})}</ul>
+        </div>
         <form className="flex gap-2" onSubmit={e=>{e.preventDefault();void geocode();}}><input className={field} aria-label="Search street address" placeholder="Street address, city, state" value={address} onChange={e=>setAddress(e.target.value)} required/><button disabled={busy} className={button}>Find</button></form>
         {target!=="stop"?<button className={button} disabled={busy} onClick={()=>{if(!navigator.geolocation){setMessage("Location is unavailable. Enter an address.");return;}setBusy(true);navigator.geolocation.getCurrentPosition(p=>{add({key:"device",accountId:null,name:"My location",address:"Device location",lat:p.coords.latitude,lng:p.coords.longitude});setBusy(false);},()=>{setMessage("Location access failed. Enter an address instead.");setBusy(false);},{enableHighAccuracy:true,timeout:15000,maximumAge:0});}}>Use my location</button>:null}
       </section>:null}
@@ -158,7 +180,7 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
       <ol className="space-y-3" aria-label="Route stops">{draft.stops.map((s,i)=>{
         const o=offices.find(o=>o.id===s.accountId),timing=road?.timings.find(t=>t.key===s.key);
         return <li key={s.key} data-stop-index={i} className={"rounded-2xl border bg-white p-3 "+(dragIndex===i?"ring-2 ring-emerald-500":"")}>
-          <div className="flex items-start gap-2"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-emerald-600 text-sm font-bold text-white">{i+1}</span><div className="min-w-0 flex-1"><p className="font-semibold">{s.name}</p><p className="mt-1 text-xs text-slate-500">{timing?time(timing.arrival):"Calculating arrival…"} · {s.minutes} min visit</p><p className="mt-1 text-xs text-slate-500">{timing?Math.ceil(timing.travelSeconds/60)+" min driving from "+(i?"previous office":"start"):"Driving time unavailable"}</p></div>
+          <div className="flex items-start gap-2"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-emerald-600 text-sm font-bold text-white">{i+1}</span><div className="min-w-0 flex-1"><p className="font-semibold">{s.name}</p>{!s.accountId?<p className="text-xs text-emerald-700">Route only · not a saved account</p>:null}<p className="mt-1 text-xs text-slate-500">{timing?time(timing.arrival):"Calculating arrival…"} · {s.minutes} min visit</p><p className="mt-1 text-xs text-slate-500">{timing?Math.ceil(timing.travelSeconds/60)+" min driving from "+(i?"previous office":"start"):"Driving time unavailable"}</p></div>
             <button className="grid size-11 shrink-0 touch-none place-items-center rounded-xl bg-slate-50" aria-label={"Drag to reorder "+s.name} disabled={busy||s.locked||!!s.appointment}
               onPointerDown={e=>{dragging.current=i;setDragIndex(i);e.currentTarget.setPointerCapture(e.pointerId);}}
               onPointerMove={touchMove} onPointerUp={()=>{if(dragging.current!=null&&dragIndex!=null)move(dragging.current,dragIndex);dragging.current=null;setDragIndex(null);}}
