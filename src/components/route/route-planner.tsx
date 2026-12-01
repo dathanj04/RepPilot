@@ -9,6 +9,8 @@ import { planningSchema, type RoutePlanning, type RoutePoint, type PlannedStop, 
 import { searchPlacesAction } from "@/lib/maps/actions";
 import type { PlaceCandidate } from "@/lib/maps/provider";
 import { discoveredRoutePoint, sameRouteLocation } from "@/lib/domain/discovered-route-point";
+import { lassoStorageKey } from "@/lib/domain/lasso-route";
+import { routePointSchema } from "@/lib/domain/route-planning";
 import { directionsUrl } from "@/lib/domain/distance";
 
 export type PlannerOffice = {id:string;name:string;address:string;lat:number|null;lng:number|null;lastVisit:string|null;lastReferral:string|null;nextFollowUp:string|null;crm:string;tasks:string[];topic:string|null};
@@ -68,7 +70,37 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
       else value={...value,start:value.start??p,stops:[...value.stops,stop(p)]};
       try{localStorage.setItem(storageKey,JSON.stringify(value));const url=new URL(window.location.href);url.searchParams.delete("place");window.history.replaceState(null,"",url.pathname+url.search);}catch{}
     }
-    setSaved(routes);setDraft(value);setRoad(addPlace?null:selected?.planning?.road??null);setSavedClean(Boolean(selected&&!addAccountId&&!addPlace));setReady(true);
+    let lassoAdded=false;
+    const token=new URLSearchParams(window.location.search).get("lasso");
+    if(token&&/^[a-f0-9-]{36}$/i.test(token)){
+      try{
+        const key=lassoStorageKey(userId,token),raw=sessionStorage.getItem(key);
+        if(raw){
+          const input:unknown=JSON.parse(raw);
+          if(!Array.isArray(input)||input.length<1||input.length>20)throw Error("Invalid lasso selection");
+          const points:RoutePoint[]=[];
+          for(const item of input){
+            const parsed=routePointSchema.safeParse(item);
+            if(!parsed.success)throw Error("Invalid location");
+            const p=parsed.data;
+            const resolved=p.accountId?offices.map(point).find(o=>o?.accountId===p.accountId):offices.map(point).find(o=>o&&sameRouteLocation(o,p))??p;
+            if(!resolved)throw Error("One or more saved accounts are unavailable to you.");
+            if(!points.some(o=>sameRouteLocation(o,resolved)))points.push(resolved);
+          }
+          if(value.stops.length&&!window.confirm("Create a new route from the lasso selection? Your current local draft will be replaced; saved routes are kept.")){
+            setMessage("Lasso canceled. Current route kept.");
+          }else{
+            value={...blank(),name:"Lasso route",start:points[0],stops:points.map(stop)};
+            lassoAdded=true;
+            setMessage(points.length+" clinics selected. Set your start, then Optimize and Save. No new accounts created.");
+          }
+          sessionStorage.removeItem(key);
+          localStorage.setItem(storageKey,JSON.stringify(value));
+        }
+        const url=new URL(window.location.href);url.searchParams.delete("lasso");window.history.replaceState(null,"",url.pathname+url.search);
+      }catch{setMessage("Could not load lasso selection. Your current draft is retained.");}
+    }
+    setSaved(routes);setDraft(value);setRoad(addPlace||lassoAdded?null:selected?.planning?.road??null);setSavedClean(Boolean(selected&&!addAccountId&&!addPlace&&!lassoAdded));setReady(true);
     // Restore on account or saved-route navigation; ordinary edits stay in client state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[storageKey,requestedRoute,addAccountId,addPlace]);

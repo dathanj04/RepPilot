@@ -67,7 +67,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
   const boundary = polygonFrom(territory?.boundary);
   const first = pins.find((pin) => pin.lat != null && pin.lng != null);
   return (
-    <TerritoryMapLoader businessAccess={hasBusinessFeatures(user)}
+    <TerritoryMapLoader userId={user.id} businessAccess={hasBusinessFeatures(user)}
       activeRoute={active && activePlanning ? { id:active.id, planning:activePlanning } : null}
       accounts={pins}
       boundary={boundary}

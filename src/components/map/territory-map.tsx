@@ -8,8 +8,8 @@ import {BusinessFeatureLink} from "@/components/billing/feature-link";
 import { useRouter } from "next/navigation";
 import { CountyLayer } from "./county-layer";
 import { LassoLayer } from "./lasso-layer";
-import { insideLasso, type MapPoint } from "@/lib/maps/lasso";
-import { optimizeRouteAction } from "@/lib/maps/route-actions";
+import type { MapPoint } from "@/lib/maps/lasso";
+import { selectLassoPoints, lassoStorageKey } from "@/lib/domain/lasso-route";
 import { ArrowUpRight, Layers, Search, Grid2X2, Lasso, LocateFixed, LoaderCircle, Map as MapOutline, MapPin, Route, SlidersHorizontal } from "lucide-react";
 import { MapContainer, TileLayer, CircleMarker, Circle, Polygon, Polyline, Tooltip, Popup, useMap, useMapEvents } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
@@ -43,6 +43,7 @@ export type MapAccount = {
 };
 
 type Props = {
+  userId:string;
   businessAccess?:boolean;
   activeRoute?: { id: string; planning: SavedPlanning } | null;
   accounts: MapAccount[];
@@ -97,7 +98,7 @@ function Recenter({ center, accuracy }: { center: [number, number] | null; accur
   return null;
 }
 
-export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey, center, activeRoute,businessAccess=true }: Props) {
+export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey, center, activeRoute,userId,businessAccess=true }: Props) {
   const [discoveryQuery, setDiscoveryQuery] = useState("");
   const [savedDiscoveries, setSavedDiscoveries] = useState<Record<string,string>>({});
   const markSaved = useCallback((place: PlaceCandidate, id: string) => { setSavedDiscoveries(prev => ({ ...prev, [discoveryKey(place)]: id })); }, []);
@@ -128,6 +129,7 @@ export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey,
   }, []);
   const [lasso, setLasso] = useState(false);
   const [routing, setRouting] = useState(false);
+  const [lassoScope,setLassoScope]=useState<"all"|"discovered"|"saved">("all");
   const [routeNote, setRouteNote] = useState("");
   const cancelLasso = useCallback(() => setLasso(false), []);
   const [followUpOnly, setFollowUpOnly] = useState(false);
@@ -268,21 +270,16 @@ export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey,
     </div>
   );
 
-  async function finishLasso(polygon: MapPoint[]) {
+  function finishLasso(polygon: MapPoint[]) {
     setLasso(false);
-    const selected = filtered.filter(a => a.lat != null && a.lng != null && insideLasso({ lat: a.lat, lng: a.lng }, polygon));
-    if (selected.length < 2 || selected.length > 12) {
-      setRouteNote(`Selected ${selected.length} saved accounts. Draw around 2–12 account dots. Save office search results to Accounts first.`);
-      return;
-    }
+    const points=selectLassoPoints(polygon,filtered,discovered,lassoScope);
+    if(points.length<1||points.length>20){setRouteNote(`Selected ${points.length} clinics. Draw around 1–20 clinics to create a route.`);return;}
     setRouting(true);
-    setRouteNote(`Creating a road route for ${selected.length} accounts…`);
-    try {
-      const result = await optimizeRouteAction(selected.map(a => a.id), true);
-      if ("error" in result) setRouteNote(result.error ?? "The route could not be created.");
-      else if (result.routeId) router.push(`/route?route=${encodeURIComponent(result.routeId)}`);
-    } catch { setRouteNote("The route could not be created. Try again."); }
-    finally { setRouting(false); }
+    try{
+      const token=crypto.randomUUID();
+      sessionStorage.setItem(lassoStorageKey(userId,token),JSON.stringify(points));
+      router.push("/route?lasso="+token);
+    }catch{setRouteNote("Could not transfer the selected clinics. Try again or add them individually.");setRouting(false);}
   }
 
   const canvas = activeRoute || zipcodesShown || countiesShown || lasso || tomtomMapsKey || discovered.length > 0 || googleFailed || !googleMapsKey ? (
@@ -372,10 +369,11 @@ export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey,
         <button type="button" aria-pressed={countiesShown} aria-label="Toggle county outlines" title="County outlines" className={`grid size-11 shrink-0 place-items-center rounded-xl shadow-md ring-1 ring-slate-200 transition-colors ${countiesShown ? "bg-violet-700 text-white" : "bg-white text-[#10263E]"}`} onClick={() => { setCountiesShown(value => !value); setCountyError(false); setMode("map"); }}><MapOutline className="size-5" aria-hidden="true" /></button>
         {countiesShown && countyError ? <p role="status" className="max-w-[240px] rounded-xl bg-white p-3 text-xs shadow-sm">Some Census county outlines could not load. Toggle off and on to retry.</p> : null}
         </div>
-        <button type="button" disabled={routing} aria-pressed={lasso} aria-label={routing ? "Creating route" : lasso ? "Cancel lasso route" : "Lasso route"} title={lasso ? "Cancel lasso route" : "Draw a lasso route"} className={`grid size-11 shrink-0 place-items-center rounded-xl shadow-md ring-1 transition-colors disabled:opacity-60 ${lasso ? "bg-[#19B78A] text-[#06281f] ring-[#19B78A]" : "bg-[#10263E] text-white ring-[#10263E]"}`} onClick={() => { setMode("map"); setLasso(!lasso); setRouteNote(""); }}>
+        <button type="button" disabled={routing} aria-pressed={lasso} aria-label={routing ? "Creating route" : lasso ? "Cancel lasso route" : "Lasso route"} title={lasso ? "Cancel lasso route" : "Draw a lasso route"} className={`grid size-11 shrink-0 place-items-center rounded-xl shadow-md ring-1 transition-colors disabled:opacity-60 ${lasso ? "bg-[#19B78A] text-[#06281f] ring-[#19B78A]" : "bg-[#10263E] text-white ring-[#10263E]"}`} onClick={() => { setMode("map"); setAccountsMinimized(true); setOfficeSearchOpen(false); setSelectedId(null); setLasso(!lasso); setRouteNote(""); }}>
           {routing ? <LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Lasso className="size-5" aria-hidden="true" />}
         </button>
-        {lasso ? <p role="status" className="max-w-[240px] rounded-xl bg-white p-3 text-xs shadow-sm">Draw around 2–12 saved account dots, then release to create and optimize your route. First and last selected stops stay fixed; adjust them in Route Planner.</p> : null}
+        {lasso ? <div className="rounded-xl bg-white p-2 shadow-sm"><label className="block text-xs font-semibold">Select clinics<select className="mt-1 min-h-10 w-full rounded border bg-white text-xs" value={lassoScope} onChange={e=>setLassoScope(e.target.value as typeof lassoScope)}><option value="all">All clinics</option><option value="discovered">Search results only</option><option value="saved">Saved accounts only</option></select></label></div>:null}
+        {lasso ? <p role="status" className="max-w-[240px] rounded-xl bg-white p-3 text-xs shadow-sm">Draw around 1–20 clinics, including purple search results. No account creation required.</p> : null}
         {routeNote ? <p role="status" className="max-w-[240px] rounded-xl bg-white p-3 text-xs shadow-sm">{routeNote}</p> : null}
         <button type="button" className="grid size-11 shrink-0 place-items-center rounded-xl bg-white text-[#10263E] shadow-md ring-1 ring-slate-200 disabled:opacity-60" aria-label={locating ? "Finding location" : "My location"} title="My location" aria-busy={locating} disabled={locating} onClick={locate}>
           {locating ? <LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <LocateFixed className="size-5" aria-hidden="true" />}
