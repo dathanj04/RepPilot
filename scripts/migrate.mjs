@@ -1,9 +1,11 @@
 import "dotenv/config";
 import { spawnSync } from "node:child_process";
 import pg from "pg";
+import { normalizeDatabaseTls } from "./database-tls.mjs";
 
 const pooled = process.env.DATABASE_URL?.trim() ?? "";
-const direct = process.env.DATABASE_URL_UNPOOLED?.trim() || process.env.DIRECT_URL?.trim() || pooled;
+const rawDirect = process.env.DATABASE_URL_UNPOOLED?.trim() || process.env.DIRECT_URL?.trim() || pooled;
+const direct = rawDirect ? normalizeDatabaseTls(rawDirect) : "";
 
 if (!direct) {
   if (["production", "preview"].includes(process.env.VERCEL_ENV || "") || ["production", "staging"].includes(process.env.APP_ENV || "")) {

@@ -1,3 +1,4 @@
+import { normalizeDatabaseTls } from "../../scripts/database-tls.mjs";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { PrismaClient } from "@/generated/prisma/client";
@@ -8,6 +9,7 @@ function createClient(connectionString = process.env.DATABASE_URL) {
   if (!connectionString) {
     throw new Error("DATABASE_URL is not configured");
   }
+  connectionString = normalizeDatabaseTls(connectionString);
   const local = /@(localhost|127\.0\.0\.1)(:|\/)/.test(connectionString);
   const sslSpecified = /[?&]sslmode=/i.test(connectionString);
   const pool = new Pool({
