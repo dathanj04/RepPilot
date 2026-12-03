@@ -13,6 +13,7 @@ export async function increaseTeamSeatsAction(form:FormData){
  const actor=await getCurrentUser();
  let message="";
  try{
+  if(process.env.REPPILOT_TEAM_SEAT_UPDATES_ENABLED!=="true")throw Error("Contact billing support to change Team seat quantities.");
   if(actor.roleKey!=="ORG_ADMIN"||actor.isDemo||isNativeShell((await headers()).get("user-agent")))throw Error("Use the company administrator account in a web browser.");
   if(form.get("consent")!=="yes")throw Error("Confirm the new recurring cost and prorated payment.");
   if(!(await consumeSharedRateLimit(prisma,"team-seat-increase:"+actor.organizationId,5,60000)).ok)throw Error("Too many requests. Refresh and try again later.");

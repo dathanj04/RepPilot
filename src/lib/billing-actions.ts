@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "./auth";
 import { prisma } from "./db";
 import { BILLING_PLANS, stripeRequest, customerSubscriptions } from "./stripe";
-import {CATALOG_VERSION,type StripeSubscription,isTeamPlan,seatQuantity} from "./domain/paid-access";
+import {CATALOG_VERSION,type StripeSubscription,isTeamPlan,seatQuantity,planKeyForPriceId} from "./domain/paid-access";
 import { consumeSharedRateLimit } from "./domain/rate-limit-store";
 import { savePersonalBillingProfile } from "./domain/billing-profile";
 import { billingPlan, checkoutParams, withBillingLock, stripeDestination, type CheckoutSession } from "./billing-flow";
@@ -37,6 +37,7 @@ export async function startCheckoutAction(form: FormData) {
   const planKey=String(form.get("plan")||"");
   if(!billingPlan(planKey))throw Error("Choose a listed plan.");
   const seats=seatQuantity(planKey,form.get("seats"));
+  if(isTeamPlan(planKey)&&process.env.REPPILOT_TEAM_CHECKOUT_ENABLED==="false")throw Error("Team checkout is temporarily unavailable.");
   if(isTeamPlan(planKey)&&user.roleKey!=="ORG_ADMIN")throw Error("Only the organization administrator can purchase Team seats.");
   if(form.get("billingConsent")!=="yes")throw Error("Confirm the price and recurring billing terms before adding a card.");
   if(!process.env.STRIPE_WEBHOOK_SECRET?.trim())throw Error("Secure subscription activation is being connected. Please contact support.");
@@ -84,7 +85,11 @@ export async function openBillingPortalAction() {
   try {
     const subscription = await prisma.subscription.findUniqueOrThrow({ where: { organizationId: user.organizationId } });
     if (!subscription.stripeCustomerId || (subscription.billingPayerUserId !== user.id && user.roleKey !== "ORG_ADMIN")) throw new Error("Only this workspace's payer or owner can manage its payment methods.");
-    const portal = await stripeRequest<{ url: string }>("billing_portal/sessions", new URLSearchParams({ configuration: "bpc_1UbIF1AJxC2GoXaR0Qzeerkn", customer: subscription.stripeCustomerId, return_url: "https://reppilot.app/billing" }));
+    const subscriptions = await customerSubscriptions(subscription.stripeCustomerId);
+    const team = subscriptions.data.some(s=>s.metadata?.organizationId===user.organizationId&&!["canceled","incomplete_expired"].includes(s.status)&&s.items.data.some(i=>isTeamPlan(planKeyForPriceId(i.price.id))));
+    const configuration = team ? process.env.STRIPE_TEAM_PORTAL_CONFIGURATION?.trim() : "bpc_1UbIF1AJxC2GoXaR0Qzeerkn";
+    if (!configuration) throw Error("Contact billing support to update your Team subscription or cancel. Self-service Team subscription management is being enabled.");
+    const portal = await stripeRequest<{ url: string }>("billing_portal/sessions", new URLSearchParams({ configuration, customer: subscription.stripeCustomerId, return_url: "https://reppilot.app/billing" }));
     destination = stripeDestination(portal.url,true);
   } catch (error) { redirect(`/billing?error=${encodeURIComponent(error instanceof Error ? error.message : "The billing portal is unavailable.")}`); }
   redirect(destination);
