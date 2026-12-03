@@ -142,6 +142,7 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
     try{const result=await savePlanningAction(toPlan(draft),draft.id,draft.updatedAt);if("error"in result){setMessage(result.error);return;}
       const next={...draft,id:result.id,updatedAt:result.updatedAt,stops:result.planning.stops};setDraft(next);setRoad(result.planning.road??null);setSavedClean(true);
       setSaved(current=>[{id:result.id,updatedAt:result.updatedAt,name:next.name,date:result.planning.departure,planning:result.planning,legacy:[]},...current.filter(r=>r.id!==result.id)]);setMessage("Route saved to your account.");
+      if(prefs.current.saveDestination==="calendar"){try{const calendarResult=await planningToCalendarAction(result.id);setMessage("error" in calendarResult?"Route saved. Calendar update failed: "+calendarResult.error:"Route saved and visits added to your RepPilot calendar.");}catch{setMessage("Route saved. Calendar could not be updated; use CALENDAR to retry.");}}
     }catch{setMessage("Review the route fields before saving.");}finally{setBusy(false);}
   }
   function open(r:Saved){revision.current++;setDraft(fromSaved(r));setRoad(r.planning?.road??null);setSavedClean(true);setTab("current");setMessage("");}

@@ -17,7 +17,8 @@ import { MARKER_TONES, type MarkerTone } from "@/lib/domain/catalog";
 import { findAccurateLocation, locationAccuracy } from "@/lib/maps/location";
 import type { PlaceCandidate } from "@/lib/maps/provider";
 import type { SearchArea } from "@/lib/maps/search-area";
-import { directionsUrl, formatStraightLine, straightLineMiles } from "@/lib/domain/distance";
+import { formatStraightLine, straightLineMiles } from "@/lib/domain/distance";
+import { defaultFieldPreferences, loadFieldPreferences, navigationLink } from "@/lib/domain/field-preferences";
 import { DiscoveredOfficeForm } from "./discovered-office-form";
 import { discoveryKey } from "@/lib/maps/discovery";
 import { searchPlacesAction } from "@/lib/maps/actions";
@@ -144,6 +145,8 @@ export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey,
   const [focus, setFocus] = useState<[number, number] | null>(null);
   const [locationNote, setLocationNote] = useState<string | null>(null);
   const [showTraffic, setShowTraffic] = useState(false);
+  const [navigationProvider,setNavigationProvider]=useState(defaultFieldPreferences.navigation);
+  useEffect(()=>{const p=loadFieldPreferences(userId);setMode(p.mapView);setAccountsMinimized(p.mapView==="map");setZipcodesShown(p.zipcodes);setCountiesShown(p.counties);setShowTraffic(p.traffic);setNavigationProvider(p.navigation);},[userId]);
   const [tomtomFailed, setTomtomFailed] = useState(false);
   const failedTomtomTiles = useRef(0);
   const onTomtomTileError = useCallback(() => {
@@ -410,7 +413,7 @@ export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey,
           <div className="mt-4 grid grid-cols-2 gap-2">
             <Link href={`/accounts/${selected.id}/check-in`} className="col-span-2 grid h-12 place-items-center rounded-xl bg-[#19B78A] font-semibold text-[#06281f]">Check In</Link>
             {selected.lat != null && selected.lng != null ? (
-              <a className="grid h-11 place-items-center rounded-xl bg-[#10263E] text-sm font-medium text-white" href={directionsUrl({ lat: selected.lat, lng: selected.lng })} target="_blank" rel="noreferrer">Directions</a>
+              <a className="grid h-11 place-items-center rounded-xl bg-[#10263E] text-sm font-medium text-white" href={navigationLink({ lat: selected.lat, lng: selected.lng },navigationProvider)} target="_blank" rel="noreferrer">Directions</a>
             ) : <span className="grid h-11 place-items-center rounded-xl bg-slate-100 text-sm">No coordinates</span>}
             <Link href={`/accounts/${selected.id}`} className="grid h-11 place-items-center rounded-xl ring-1 ring-slate-200 text-sm font-medium">View Account</Link>
             <BusinessFeatureLink locked={!businessAccess} href={`/lunches/new?account=${selected.id}`} className="col-span-2 grid h-11 place-items-center rounded-xl ring-1 ring-slate-200 text-sm font-medium">Schedule Lunch</BusinessFeatureLink>
