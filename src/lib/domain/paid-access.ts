@@ -22,9 +22,9 @@ export function hasBusinessFeatures(user:{planTier?:PlanTier|null}){return user.
 export type StripeSubscription = {
   id: string; customer: string; status: string; livemode: boolean;
   metadata?: Record<string, string>; pause_collection?: unknown;
-  trial_end?: number|null; cancel_at_period_end?: boolean; default_payment_method?: string|null;
+  pending_update?: unknown; schedule?: string|null; collection_method?: string; trial_end?: number|null; cancel_at_period_end?: boolean; default_payment_method?: string|null;
   latest_invoice?: { status?: string; paid?: boolean } | string | null;
-  items: { data: Array<{ current_period_end?: number; price: { id: string }; quantity?: number }> };
+  items: { data: Array<{ id?: string; current_period_end?: number; price: { id: string }; quantity?: number }> };
 };
 export function isPaidSubscription(s: StripeSubscription, customer: string, organizationId: string, now = Date.now()) {
   const invoice = s.latest_invoice;

@@ -1,0 +1,6 @@
+import {expect,it} from "vitest";
+import {seatIncreaseParams} from "./team-seat-increase";
+import {BILLING_PLANS,type StripeSubscription} from "./domain/paid-access";
+const sub=():StripeSubscription=>({id:"sub",customer:"cus",livemode:true,status:"active",collection_method:"charge_automatically",metadata:{organizationId:"org"},latest_invoice:{status:"paid"},items:{data:[{id:"si",quantity:5,price:{id:BILLING_PLANS.team_monthly.price},current_period_end:Math.floor(Date.now()/1000)+3600}]}});
+it("uses pending payment and immediate proration",()=>{const r=seatIncreaseParams(sub(),"cus","org","team_monthly",5,"8");expect(r.quantity).toBe(8);expect(r.params.get("payment_behavior")).toBe("pending_if_incomplete");expect(r.params.get("proration_behavior")).toBe("always_invoice");});
+it("rejects stale quantities, decreases, wrong workspace, pending updates and out of range seats",()=>{for(const n of ["4","5","101"])expect(()=>seatIncreaseParams(sub(),"cus","org","team_monthly",5,n)).toThrow();expect(()=>seatIncreaseParams(sub(),"cus","org","team_monthly",4,"8")).toThrow();expect(()=>seatIncreaseParams(sub(),"cus","other","team_monthly",5,"8")).toThrow();expect(()=>seatIncreaseParams({...sub(),pending_update:{}},"cus","org","team_monthly",5,"8")).toThrow();});

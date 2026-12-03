@@ -1,0 +1,9 @@
+"use client";
+import {useState} from "react";
+import {increaseTeamSeatsAction} from "@/lib/team-seat-billing-actions";
+export function TeamSeatIncrease({currentSeats,planKey,unitCents,interval}:{currentSeats:number;planKey:string;unitCents:number;interval:string}){
+ const [seats,setSeats]=useState(Math.min(100,currentSeats+1)),[consent,setConsent]=useState(false);
+ const money=(c:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(c/100);
+ if(currentSeats>=100)return <p>Contact support for more than 100 seats.</p>;
+ return <section className="rounded-2xl border bg-white p-5 space-y-3"><h2 className="font-semibold">Increase Team seats</h2><p>Current: {currentSeats} seats · {money(currentSeats*unitCents)} / {interval}</p><form action={increaseTeamSeatsAction} className="space-y-3"><input type="hidden" name="expectedSeats" value={currentSeats}/><input type="hidden" name="planKey" value={planKey}/><label className="block">New total seats<input type="number" name="seats" min={currentSeats+1} max={100} required value={seats} onChange={e=>{setSeats(Number(e.target.value));setConsent(false)}} className="block w-full rounded-xl border p-3"/></label><p className="text-xl font-semibold">{money(seats*unitCents)} / {interval}</p><p>Stripe will charge the prorated difference for the remainder of this billing period plus applicable tax. New seats activate only after payment succeeds.</p><label className="flex gap-2 text-sm"><input type="checkbox" name="consent" value="yes" checked={consent} required onChange={e=>setConsent(e.target.checked)}/>I authorize the prorated charge and the new recurring total above plus applicable tax.</label><button disabled={!consent||!Number.isInteger(seats)||seats<=currentSeats||seats>100} className="min-h-12 w-full rounded-xl bg-[#087f5b] text-white disabled:opacity-40">Confirm additional seats</button></form></section>
+}

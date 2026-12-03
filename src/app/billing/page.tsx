@@ -1,3 +1,4 @@
+import { TeamSeatIncrease } from "@/components/billing/team-seat-increase";
 import { TeamCheckout } from "@/components/billing/team-checkout";
 import { isTeamPlan,subscriptionSeatLimit } from "@/lib/domain/paid-access";
 import {NativeSubscription} from "@/components/billing/native-subscription";
@@ -18,7 +19,7 @@ import {BillingRefresh} from "@/components/billing/billing-refresh";
 
 export const instant=false;
 export const metadata={title:"Subscriptions"};
-export default async function BillingPage({searchParams}:{searchParams:Promise<{saved?:string;error?:string;checkout?:string;planSaved?:string;upgrade?:string}>}){
+export default async function BillingPage({searchParams}:{searchParams:Promise<{saved?:string;error?:string;checkout?:string;planSaved?:string;upgrade?:string;seatUpdate?:string}>}){
  await connection();
  const user=await getCurrentUser({allowExpiredTrial:true});
  if(user.roleKey==="PLATFORM_ADMIN")redirect("/platform");
@@ -56,6 +57,7 @@ export default async function BillingPage({searchParams}:{searchParams:Promise<{
     <BillingRefresh/>
    </section>
    {query.upgrade==="business"?<p role="status" className="rounded-xl bg-amber-50 p-3 text-sm">To access this feature, please upgrade to Business account.</p>:null}
+   {query.seatUpdate?<p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm">{query.seatUpdate}</p>:null}
    {query.error?<p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{query.error}</p>:null}
    {billingUnavailable?<p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm">We could not confirm your billing status. Your original trial date and saved data are unchanged. Refresh before opening another checkout.</p>:null}
    {query.checkout==="complete"&&!scheduled&&!paid?<p role="status" className="rounded-xl bg-amber-50 p-3 text-sm">Your Stripe return is being verified. Refresh subscription status shortly. Payment is never assumed from this return link.</p>:null}
@@ -76,6 +78,7 @@ export default async function BillingPage({searchParams}:{searchParams:Promise<{
      </form>{trial?<form action={selectTrialPlanAction} className="mt-2"><input type="hidden" name="plan" value={key}/><button className="min-h-11 w-full text-sm font-medium underline underline-offset-4">Save preference without a card</button></form>:null}</>:<div className="mt-auto"><p className="text-sm text-slate-500">Review plan changes securely in Stripe. Upgrades may include a prorated charge; downgrades apply at renewal. Trial changes keep the original trial end date.</p>{canManage?<form action={openBillingPortalAction}><button className="mt-3 min-h-11 rounded-xl border px-4 text-sm font-medium">{key===selectedKey?"Manage this plan":"Change plan in Stripe"}</button></form>:null}</div>}
     </article>)}
    </section>
+   {paid&&current&&isTeamPlan(selectedKey??undefined)&&selected&&user.roleKey==="ORG_ADMIN"&&!native&&!current.cancel_at_period_end&&!current.pending_update&&!current.schedule?<TeamSeatIncrease currentSeats={subscriptionSeatLimit(current)} planKey={selectedKey!} unitCents={selected.cents} interval={selected.interval}/>:null}
    <TeamCheckout enabled={configured&&canManage&&user.roleKey==="ORG_ADMIN"&&!billingUnavailable&&!current} trial={trial} trialEnd={trial?date(subscription!.trialEndsAt!):null} currentSeats={current&&isTeamPlan(selectedKey??undefined)?subscriptionSeatLimit(current):null}/>
    <p className="text-xs leading-5 text-slate-500">Individual includes core rep tools; Business adds lunches, meeting requests and reports. Card details are entered on Stripe’s secure website in your browser and are never stored by RepPilot. A failed payment does not activate paid access.</p>
    {subscription?.stripeCustomerId&&canManage?<form action={openBillingPortalAction}><button disabled={!stripeConfigured()} className="min-h-12 w-full rounded-xl border bg-white px-4 text-sm font-semibold disabled:opacity-40">Manage subscription & card</button></form>:null}
