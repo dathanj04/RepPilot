@@ -1,5 +1,5 @@
 import {buildTrialRows,type TrialRow} from "./trials";
-import {tierForPriceId,isPaidSubscription,type StripeSubscription} from "../domain/paid-access";
+import {isTeamPlan,planKeyForPriceId,tierForPriceId,isPaidSubscription,type StripeSubscription} from "../domain/paid-access";
 export type RevenueSubscription=Omit<StripeSubscription,"customer"|"latest_invoice"|"items">&{
  collection_method?:string;cancel_at?:number|null;
  customer:string|{id:string;email?:string|null;name?:string|null;deleted?:boolean};
@@ -27,7 +27,7 @@ export function buildRevenueReport(subscriptions:RevenueSubscription[],workspace
   const interval=item.price.recurring?.interval??"unknown",intervalCount=item.price.recurring?.interval_count??1;
   const monthlyEquivalent=amount===null||intervalCount<=0?null:interval==="month"?amount/intervalCount:interval==="year"?amount/(12*intervalCount):null;
   const customer=typeof s.customer==="object"&&!s.customer.deleted?s.customer:null;
-  rows.push({workspaceId:org.id,workspace:org.name,customerId,customer:customer?.name||org.name,email:customer?.email||"",subscriptionId:s.id,tier,status:s.status,paying,currency,amount,interval,intervalCount,quantity,monthlyEquivalent,latestPaid:invoice?.status==="paid"?invoice.amount_paid??null:null,invoiceCurrency:invoice?.currency?.toUpperCase()??currency,paidAt:date(invoice?.status_transitions?.paid_at),periodEnd:date(item.current_period_end),cancelAtPeriodEnd:Boolean(s.cancel_at_period_end)});
+  rows.push({workspaceId:org.id,workspace:org.name,customerId,customer:customer?.name||org.name,email:customer?.email||"",subscriptionId:s.id,tier:isTeamPlan(planKeyForPriceId(item.price.id))?"team":tier,status:s.status,paying,currency,amount,interval,intervalCount,quantity,monthlyEquivalent,latestPaid:invoice?.status==="paid"?invoice.amount_paid??null:null,invoiceCurrency:invoice?.currency?.toUpperCase()??currency,paidAt:date(invoice?.status_transitions?.paid_at),periodEnd:date(item.current_period_end),cancelAtPeriodEnd:Boolean(s.cancel_at_period_end)});
  }
  rows.sort((a,b)=>a.workspace.localeCompare(b.workspace)||a.subscriptionId.localeCompare(b.subscriptionId));
  const paid=rows.filter(r=>r.paying),monthlyTotals:Record<string,number>={};
