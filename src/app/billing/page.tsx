@@ -1,3 +1,5 @@
+import { TeamCheckout } from "@/components/billing/team-checkout";
+import { isTeamPlan,subscriptionSeatLimit } from "@/lib/domain/paid-access";
 import {NativeSubscription} from "@/components/billing/native-subscription";
 import {headers} from "next/headers";
 import {isNativeShell} from "@/lib/native-shell";
@@ -44,12 +46,12 @@ export default async function BillingPage({searchParams}:{searchParams:Promise<{
  const scheduled=current?.status==="trialing"&&Boolean(current.default_payment_method)&&!current.cancel_at_period_end;
  const date=(d:Date)=>new Intl.DateTimeFormat("en-US",{dateStyle:"medium",timeStyle:"short",timeZone:user.timezone}).format(d);
  const days=trial?Math.ceil((subscription!.trialEndsAt!.getTime()-Date.now())/86400000):0;
- return <AppShell allowExpiredTrial><PageFrame title="Subscriptions" subtitle="Individual or Business. Keep your full 14-day free trial.">
+ return <AppShell allowExpiredTrial><PageFrame title="Subscriptions" subtitle="Individual, Business or Team. Keep your full 14-day free trial.">
   <div className="max-w-4xl space-y-5">
    <section className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
     <h2 className="text-lg font-semibold">{trial?days+" days left in your free trial":paid?"Your subscription is active":"Choose a subscription to continue"}</h2>
     <p className="text-sm leading-6">{trial?"All Business features stay available through "+date(subscription!.trialEndsAt!)+". Adding a card does not restart or shorten your trial.":"Workspace access requires a confirmed paid subscription. Your saved data stays in your account."}</p>
-    {scheduled&&selected?<p role="status" className="rounded-xl bg-white p-3 text-sm font-medium">Payment method confirmed. {selected.label} starts {date(subscription!.trialEndsAt!)} at {selected.amount}, plus applicable tax. Renews until canceled.</p>:current?.cancel_at_period_end?<p role="status" className="text-sm">Your subscription is set to cancel. Manage subscription & card shows the confirmed end date.</p>:trial?<p className="text-sm">No card is required to finish the trial. If you choose a plan and authorize a card now, billing begins after the trial ends. Cancel before then to avoid the first charge.</p>:null}
+    {scheduled&&selected?<p role="status" className="rounded-xl bg-white p-3 text-sm font-medium">Payment method confirmed. {selected.label} starts {date(subscription!.trialEndsAt!)} at {selected.amount}{isTeamPlan(selectedKey??undefined)&&current?" × "+subscriptionSeatLimit(current)+" seats":""}, plus applicable tax. Renews until canceled.</p>:current?.cancel_at_period_end?<p role="status" className="text-sm">Your subscription is set to cancel. Manage subscription & card shows the confirmed end date.</p>:trial?<p className="text-sm">No card is required to finish the trial. If you choose a plan and authorize a card now, billing begins after the trial ends. Cancel before then to avoid the first charge.</p>:null}
     {selected&&!current?<p className="text-sm">Selected option: <strong>{selected.label}</strong>. A saved preference alone does not authorize payment.</p>:null}
     <BillingRefresh/>
    </section>
@@ -61,7 +63,7 @@ export default async function BillingPage({searchParams}:{searchParams:Promise<{
    {!configured?<p role="status" className="rounded-xl bg-amber-50 p-3 text-sm">Secure billing activation is being connected. You can compare plans and save your preference below.</p>:null}
    {!canManage?<p className="text-sm text-slate-600">Your workspace payer or owner manages this shared subscription. You can still view all plan details.</p>:null}
    <section aria-label="Subscription plans" className="grid gap-4 md:grid-cols-2">
-    {Object.entries(BILLING_PLANS).map(([key,plan])=><article key={key} className={"flex flex-col rounded-2xl border bg-white p-5 "+(key===selectedKey?"border-emerald-600 ring-1 ring-emerald-600":"border-slate-200")}>
+    {Object.entries(BILLING_PLANS).filter(([key])=>!isTeamPlan(key)).map(([key,plan])=><article key={key} className={"flex flex-col rounded-2xl border bg-white p-5 "+(key===selectedKey?"border-emerald-600 ring-1 ring-emerald-600":"border-slate-200")}>
      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">{plan.label}</h2>{key===selectedKey?<span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">{current?"Current option":"Selected"}</span>:null}</div>
      <p className="mt-4 text-3xl font-semibold">{plan.amount}</p><p className="mt-2 text-xs text-slate-500">USD · Plus applicable tax · {plan.interval==="year"?"Full year billed annually. Two months free compared with monthly billing.":"Billed monthly."}</p>
      <ul className="my-5 space-y-2 text-sm text-slate-600"><li>Account maps and route planning</li><li>Visit check-ins, notes, tasks and follow-ups</li><li>Personal calendar and conversation preparation</li>{plan.tier==="business"?<><li>Lunch & Learns and meeting requests</li><li>Reports and spending management</li></>:<li className="text-slate-400">Lunch & Learns, meeting requests and reports require Business.</li>}</ul>
@@ -74,6 +76,7 @@ export default async function BillingPage({searchParams}:{searchParams:Promise<{
      </form>{trial?<form action={selectTrialPlanAction} className="mt-2"><input type="hidden" name="plan" value={key}/><button className="min-h-11 w-full text-sm font-medium underline underline-offset-4">Save preference without a card</button></form>:null}</>:<div className="mt-auto"><p className="text-sm text-slate-500">Review plan changes securely in Stripe. Upgrades may include a prorated charge; downgrades apply at renewal. Trial changes keep the original trial end date.</p>{canManage?<form action={openBillingPortalAction}><button className="mt-3 min-h-11 rounded-xl border px-4 text-sm font-medium">{key===selectedKey?"Manage this plan":"Change plan in Stripe"}</button></form>:null}</div>}
     </article>)}
    </section>
+   <TeamCheckout enabled={configured&&canManage&&user.roleKey==="ORG_ADMIN"&&!billingUnavailable&&!current} trial={trial} trialEnd={trial?date(subscription!.trialEndsAt!):null} currentSeats={current&&isTeamPlan(selectedKey??undefined)?subscriptionSeatLimit(current):null}/>
    <p className="text-xs leading-5 text-slate-500">Individual includes core rep tools; Business adds lunches, meeting requests and reports. Card details are entered on Stripe’s secure website in your browser and are never stored by RepPilot. A failed payment does not activate paid access.</p>
    {subscription?.stripeCustomerId&&canManage?<form action={openBillingPortalAction}><button disabled={!stripeConfigured()} className="min-h-12 w-full rounded-xl border bg-white px-4 text-sm font-semibold disabled:opacity-40">Manage subscription & card</button></form>:null}
    <details className="rounded-2xl border bg-white p-5"><summary className="min-h-11 cursor-pointer py-2 font-semibold">Billing contact details</summary>

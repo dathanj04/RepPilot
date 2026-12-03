@@ -1,6 +1,9 @@
 "use server";
 import { sendLunchConfirmation } from "./email/lunch-confirmation";
 import { deliverInvitationEmail } from "./email/invitation-delivery";
+import { withBillingLock } from "./billing-flow";
+import { customerSubscriptions } from "./stripe";
+import { isPaidSubscription,subscriptionSeatLimit,isTeamPlan,planKeyForPriceId } from "./domain/paid-access";
 import { workspaceAccess } from "./workspace-access";
 
 import { hash, compare } from "bcryptjs";
@@ -949,12 +952,18 @@ export async function createMemberAction(formData: FormData) {
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) redirect("/admin?notice=That email already has an account.");
   const role = await prisma.role.findUniqueOrThrow({ where: { key: roleKey } });
-  const created = await prisma.user.create({
-    data: { name, email, passwordHash: await hash(password, 10), timezone: user.timezone },
-  });
-  await prisma.organizationMembership.create({
-    data: { organizationId: user.organizationId, userId: created.id, roleId: role.id },
-  });
+  const passwordHash=await hash(password,10);
+  try{await withBillingLock(user.organizationId,async tx=>{
+    const sub=await tx.subscription.findUniqueOrThrow({where:{organizationId:user.organizationId}});
+    if(!sub.stripeCustomerId)throw Error("Purchase Team seats before adding members.");
+    const live=await customerSubscriptions(sub.stripeCustomerId);
+    const paid=live.data.find(s=>isPaidSubscription(s,sub.stripeCustomerId!,user.organizationId)&&isTeamPlan(planKeyForPriceId(s.items.data[0].price.id)));
+    if(!paid)throw Error("An active paid Team subscription is required to add members.");
+    const used=await tx.organizationMembership.count({where:{organizationId:user.organizationId,user:{disabledAt:null}}});
+    if(used>=subscriptionSeatLimit(paid))throw Error("All purchased seats are occupied. Contact support to increase seats.");
+    const created=await tx.user.create({data:{name,email,passwordHash,timezone:user.timezone}});
+    await tx.organizationMembership.create({data:{organizationId:user.organizationId,userId:created.id,roleId:role.id}});
+  });}catch(e){redirect("/admin?notice="+encodeURIComponent(e instanceof Error?e.message:"Unable to add team member."));}
   revalidatePath("/admin");
   redirect("/admin?notice=Person added.");
 }

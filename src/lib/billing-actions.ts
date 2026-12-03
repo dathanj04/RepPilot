@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "./auth";
 import { prisma } from "./db";
 import { BILLING_PLANS, stripeRequest, customerSubscriptions } from "./stripe";
-import {CATALOG_VERSION,type StripeSubscription} from "./domain/paid-access";
+import {CATALOG_VERSION,type StripeSubscription,isTeamPlan,seatQuantity} from "./domain/paid-access";
 import { consumeSharedRateLimit } from "./domain/rate-limit-store";
 import { savePersonalBillingProfile } from "./domain/billing-profile";
 import { billingPlan, checkoutParams, withBillingLock, stripeDestination, type CheckoutSession } from "./billing-flow";
@@ -36,10 +36,13 @@ export async function startCheckoutAction(form: FormData) {
  try{
   const planKey=String(form.get("plan")||"");
   if(!billingPlan(planKey))throw Error("Choose a listed plan.");
+  const seats=seatQuantity(planKey,form.get("seats"));
+  if(isTeamPlan(planKey)&&user.roleKey!=="ORG_ADMIN")throw Error("Only the organization administrator can purchase Team seats.");
   if(form.get("billingConsent")!=="yes")throw Error("Confirm the price and recurring billing terms before adding a card.");
   if(!process.env.STRIPE_WEBHOOK_SECRET?.trim())throw Error("Secure subscription activation is being connected. Please contact support.");
   if(!(await consumeSharedRateLimit(prisma,"checkout:"+user.organizationId,10,60000)).ok)throw Error("Please wait a minute before trying checkout again.");
   destination=await withBillingLock(user.organizationId,async tx=>{
+   if(isTeamPlan(planKey)&&await tx.organizationMembership.count({where:{organizationId:user.organizationId,user:{disabledAt:null}}})>seats)throw Error("Choose enough seats for all active members.");
    const subscription=await tx.subscription.findUniqueOrThrow({where:{organizationId:user.organizationId}});
    if(subscription.billingPayerUserId&&subscription.billingPayerUserId!==user.id&&user.roleKey!=="ORG_ADMIN")throw Error("The workspace payer or owner can manage this subscription.");
    if(!subscription.billingPayerUserId)await tx.subscription.update({where:{id:subscription.id},data:{billingPayerUserId:user.id}});
@@ -52,10 +55,10 @@ export async function startCheckoutAction(form: FormData) {
    }
    const current=await customerSubscriptions(customer);
    if(current.data.some(s=>!["canceled","incomplete_expired"].includes(s.status)))throw Error("A subscription is already scheduled or active. Use Manage subscription & card to avoid a duplicate.");
-   const params=checkoutParams(customer,user.organizationId,planKey,subscription.trialEndsAt);
+   const params=checkoutParams(customer,user.organizationId,planKey,subscription.trialEndsAt,Date.now(),seats);
    if(subscription.stripeCheckoutId){
     const previous=await stripeRequest<CheckoutSession>("checkout/sessions/"+encodeURIComponent(subscription.stripeCheckoutId));
-    if(previous.status==="open"&&previous.metadata?.planKey===planKey&&previous.metadata?.catalogVersion===CATALOG_VERSION&&previous.mode===params.get("mode"))return stripeDestination(previous.url);
+    if(previous.status==="open"&&previous.metadata?.planKey===planKey&&previous.metadata?.catalogVersion===CATALOG_VERSION&&previous.mode===params.get("mode")&&(!isTeamPlan(planKey)||previous.metadata?.seats===String(seats)))return stripeDestination(previous.url);
     if(previous.status==="complete"&&previous.mode==="setup"&&!await tx.auditLog.findUnique({where:{id:"billing_setup_"+previous.id},select:{id:true}}))throw Error("Your card setup is being confirmed. Refresh Subscriptions in a moment.");
     if(previous.status==="complete"&&previous.mode==="subscription"){
      if(!previous.subscription)throw Error("Your previous payment is being confirmed. Refresh Subscriptions before trying again.");
@@ -64,7 +67,7 @@ export async function startCheckoutAction(form: FormData) {
     }
     if(previous.status==="open")await stripeRequest("checkout/sessions/"+encodeURIComponent(previous.id)+"/expire",new URLSearchParams());
    }
-   const session=await stripeRequest<CheckoutSession>("checkout/sessions",params,"reppilot-checkout-"+CATALOG_VERSION+"-"+user.organizationId+"-"+planKey+"-"+params.get("mode")+"-"+(subscription.stripeCheckoutId||"initial"));
+   const session=await stripeRequest<CheckoutSession>("checkout/sessions",params,"reppilot-checkout-"+CATALOG_VERSION+"-"+user.organizationId+"-"+planKey+"-"+(isTeamPlan(planKey)?seats+"-":"")+params.get("mode")+"-"+(subscription.stripeCheckoutId||"initial"));
    if(session.status!=="open")throw Error("Refresh Subscriptions and try again.");
    await tx.subscription.update({where:{id:subscription.id},data:{stripeCheckoutId:session.id}});
    await tx.user.update({where:{id:user.id},data:{billingPlanPreference:planKey}});

@@ -1,5 +1,5 @@
 import "server-only";
-import { BILLING_PLANS, isPaidSubscription, type StripeSubscription, tierForPriceId, type PlanTier } from "./domain/paid-access";
+import { BILLING_PLANS, subscriptionSeatLimit, isTeamPlan, planKeyForPriceId, isPaidSubscription, type StripeSubscription, tierForPriceId, type PlanTier } from "./domain/paid-access";
 
 export { BILLING_PLANS };
 export function stripeConfigured() { return Boolean(process.env.STRIPE_SECRET_KEY?.trim()); }
@@ -28,4 +28,9 @@ export async function getPaidTier(customer:string|null|undefined,organizationId:
 }
 export async function hasPaidAccess(customer:string|null|undefined,organizationId:string){
  return (await getPaidTier(customer,organizationId))!==null;
+}
+
+export async function getTeamSeatLimit(customer:string|null|undefined,organizationId:string):Promise<number|null>{
+ if(!customer||!stripeConfigured())return null;
+ try{const live=await customerSubscriptions(customer);const paid=live.data.find(s=>isPaidSubscription(s,customer,organizationId)&&isTeamPlan(planKeyForPriceId(s.items.data[0].price.id)));return paid?subscriptionSeatLimit(paid):null;}catch{return null;}
 }

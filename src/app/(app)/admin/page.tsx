@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {getTeamSeatLimit} from "@/lib/stripe";
 import { OrganizationSettingsForm } from "@/components/settings-form";
 import { hasBusinessCompliance } from "@/lib/compliance-access";
 import { COMPLIANCE_UPGRADE } from "@/lib/domain/compliance-access";
@@ -35,6 +36,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     prisma.externalCRMConnection.findMany({ where: { organizationId: user.organizationId } }),
     prisma.account.findMany({ where: { organizationId: user.organizationId }, orderBy: { name: "asc" }, take: 40 }),
   ]);
+  const sub=await prisma.subscription.findUnique({where:{organizationId:user.organizationId}});
+  const seatLimit=await getTeamSeatLimit(sub?.stripeCustomerId,user.organizationId);
+  const activeSeats=members.filter(m=>!m.user.disabledAt).length;
   const settings = parseOrgSettings(org.settings);
   const integrations = [
     ["Map display", Boolean(process.env.NEXT_PUBLIC_TOMTOM_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY), "OpenStreetMap is the fallback."],
@@ -81,7 +85,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <p className="text-sm">Compliance review can see settings. Only an organization administrator can change them.</p>
       )}
       <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
-        <h2 className="font-semibold">People</h2>
+        <h2 className="font-semibold">People</h2><p className="mt-2 text-sm">{seatLimit===null?"A paid Team subscription is required to add members.":activeSeats+" of "+seatLimit+" purchased seats occupied."} <Link href="/billing" className="underline">Subscriptions</Link></p>
         <ul className="mt-2 space-y-1 text-sm">
           {members.map((member) => <li key={member.id}>{member.user.name} · {member.user.email} · {member.role.name}</li>)}
         </ul>
@@ -96,7 +100,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               <option value="COMPLIANCE_ADMIN">Compliance administrator</option>
               <option value="ORG_ADMIN">Organization administrator</option>
             </select>
-            <button className="h-11 rounded-xl bg-[#10263E] text-sm text-white" type="submit">Add person</button>
+            <button disabled={seatLimit===null||activeSeats>=seatLimit} className="h-11 rounded-xl bg-[#10263E] text-sm text-white disabled:opacity-40" type="submit">Add person</button>
           </form>
         ) : null}
       </section>
@@ -123,7 +127,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-xs text-[#66758B]">Stripe billing is not enabled. Plans in seed data are packaging labels, not charges.</p>
+        <p className="mt-2 text-xs text-[#66758B]">Manage company billing and Team seats in Subscriptions.</p>
         {notice ? <p className="mt-2 text-sm">{notice}</p> : null}
         <form action={saveCrmMatchAction} className="mt-3 grid gap-2">
           <p className="text-sm font-medium">Review a CRM organization mapping</p>

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { prisma } from "./db";
 import type { Prisma } from "@/generated/prisma/client";
 import { BILLING_PLANS, customerSubscriptions, stripeRequest } from "./stripe";
-import {CATALOG_VERSION} from "./domain/paid-access";
+import {CATALOG_VERSION,seatQuantity,isTeamPlan} from "./domain/paid-access";
 type Tx=Prisma.TransactionClient;
 export type CheckoutSession={id:string;url:string|null;status:string;mode:string;customer:string|null;client_reference_id?:string|null;livemode?:boolean;setup_intent?:string|null;subscription?:string|null;metadata?:Record<string,string>};
 export async function withBillingLock<T>(organizationId:string,work:(tx:Tx)=>Promise<T>){
@@ -13,8 +13,10 @@ export async function withBillingLock<T>(organizationId:string,work:(tx:Tx)=>Pro
  },{maxWait:10000,timeout:45000});
 }
 export function billingPlan(key:string){return Object.hasOwn(BILLING_PLANS,key)?BILLING_PLANS[key as keyof typeof BILLING_PLANS]:null;}
-export function checkoutParams(customer:string,organizationId:string,key:string,trialEndsAt:Date|null,now=Date.now()){
+export function checkoutParams(customer:string,organizationId:string,key:string,trialEndsAt:Date|null,now=Date.now(),requestedSeats:unknown=1){
  const plan=billingPlan(key);if(!plan)throw Error("Choose a listed plan.");
+ const seats=seatQuantity(key,requestedSeats);
+ const total=new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(plan.cents*seats/100)+" / "+plan.interval;
  const trial=trialEndsAt!=null&&trialEndsAt.getTime()>now;
  const params=new URLSearchParams({
   mode:trial?"setup":"subscription",customer,"managed_payments[enabled]":"false",
@@ -24,14 +26,15 @@ export function checkoutParams(customer:string,organizationId:string,key:string,
   client_reference_id:organizationId,
   success_url:"https://reppilot.app/billing?checkout=complete",cancel_url:"https://reppilot.app/billing?checkout=canceled",
  });
+ if(isTeamPlan(key))params.set("metadata[seats]",String(seats));
  const suffix=Array.from(createHash("sha256").update(organizationId+key+String(trialEndsAt)).digest().subarray(0,8),n=>String.fromCharCode(97+n%26)).join("");
  params.set("integration_identifier","reppilot_billing_"+suffix);
  if(trial){
   params.set("currency","usd");
   params.set("setup_intent_data[metadata][organizationId]",organizationId);
-  params.set("custom_text[submit][message]","Authorize "+plan.label+" at "+plan.amount+" plus applicable tax, starting "+trialEndsAt!.toISOString()+". No subscription charge before then. Renews until canceled; cancel before the trial ends to avoid the first charge.");
+  params.set("custom_text[submit][message]","Authorize "+plan.label+" at "+(isTeamPlan(key)?total+" for "+seats+" seats":plan.amount)+" plus applicable tax, starting "+trialEndsAt!.toISOString()+". No subscription charge before then. Renews until canceled; cancel before the trial ends to avoid the first charge.");
  }else{
-  params.set("line_items[0][price]",plan.price);params.set("line_items[0][quantity]","1");
+  params.set("line_items[0][price]",plan.price);params.set("line_items[0][quantity]",String(seats));
   params.set("automatic_tax[enabled]","true");
   params.set("subscription_data[metadata][organizationId]",organizationId);
   params.set("subscription_data[metadata][planKey]",key);
@@ -56,6 +59,8 @@ export async function completeTrialCardSetup(organizationId:string,sessionId:str
   if(session.mode!=="setup"||session.status!=="complete")return;
   if(!session.livemode||session.customer!==bound.stripeCustomerId||session.client_reference_id!==organizationId||session.metadata?.organizationId!==organizationId||session.metadata?.billingFlow!=="trial_card_v1"||session.metadata?.consent!=="yes")throw Error("Card setup could not be verified.");
   const plan=billingPlan(session.metadata.planKey);if(!plan||!session.setup_intent)throw Error("Card setup is missing its selected plan.");
+  const seats=seatQuantity(session.metadata.planKey,session.metadata.seats);
+  if(isTeamPlan(session.metadata.planKey)&&await tx.organizationMembership.count({where:{organizationId,user:{disabledAt:null}}})>seats)throw Error("Team membership exceeds authorized seats. Contact support.");
   const existing=await customerSubscriptions(bound.stripeCustomerId);
   const prior=existing.data.find(s=>s.metadata?.setupCheckoutId===sessionId);
   if(prior||existing.data.some(s=>!["canceled","incomplete_expired"].includes(s.status))){
@@ -65,7 +70,7 @@ export async function completeTrialCardSetup(organizationId:string,sessionId:str
   const setup=await stripeRequest<{customer:string;status:string;payment_method:string|null;livemode:boolean}>("setup_intents/"+encodeURIComponent(session.setup_intent));
   if(!setup.livemode||setup.customer!==bound.stripeCustomerId||setup.status!=="succeeded"||!setup.payment_method)throw Error("Payment method setup has not completed.");
   const params=new URLSearchParams({
-   customer:bound.stripeCustomerId,"items[0][price]":plan.price,"items[0][quantity]":"1",
+   customer:bound.stripeCustomerId,"items[0][price]":plan.price,"items[0][quantity]":String(seats),
    default_payment_method:setup.payment_method,collection_method:"charge_automatically",
    payment_behavior:"allow_incomplete",off_session:"true","automatic_tax[enabled]":"true",
    "metadata[organizationId]":organizationId,"metadata[planKey]":session.metadata.planKey,
