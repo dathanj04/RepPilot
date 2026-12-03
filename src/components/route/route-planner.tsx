@@ -11,7 +11,7 @@ import type { PlaceCandidate } from "@/lib/maps/provider";
 import { discoveredRoutePoint, sameRouteLocation } from "@/lib/domain/discovered-route-point";
 import { lassoStorageKey } from "@/lib/domain/lasso-route";
 import { routePointSchema } from "@/lib/domain/route-planning";
-import { directionsUrl } from "@/lib/domain/distance";
+import {defaultFieldPreferences,loadFieldPreferences,navigationLink} from "@/lib/domain/field-preferences";
 
 export type PlannerOffice = {id:string;name:string;address:string;lat:number|null;lng:number|null;lastVisit:string|null;lastReferral:string|null;nextFollowUp:string|null;crm:string;tasks:string[];topic:string|null};
 type Saved = {id:string;updatedAt:string;name:string;date:string;planning:SavedPlanning|null;legacy:{accountId:string;name:string;address:string;lat:number|null;lng:number|null}[]};
@@ -33,7 +33,11 @@ function toPlan(d:Draft):RoutePlanning {
 
 export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,requestedRoute,addAccountId,addPlace=null,priorityAccountIds=[],businessAccess=true}:{businessAccess?:boolean;userId:string;timezone:string;workStart:string;workEnd:string;offices:PlannerOffice[];routes:Saved[];requestedRoute:string|null;addAccountId:string|null;addPlace?:RoutePoint|null;priorityAccountIds?:string[]}) {
   const today=local(new Date().toISOString()).slice(0,10);
-  const blank=():Draft=>({id:null,updatedAt:null,name:"My route",departure:today+"T"+workStart,workEnd:today+"T"+workEnd,breakStart:"",breakEnd:"",start:null,end:null,stops:[]});
+  const prefs=useRef(defaultFieldPreferences);
+  const [navProvider,setNavProvider]=useState(defaultFieldPreferences.navigation);
+  const defaultPoint=(id:string)=>{const o=offices.find(o=>o.id===id);return o?point(o):null;};
+  const newStop=(p:RoutePoint):PlannedStop=>({...stop(p),minutes:prefs.current.minutes});
+  const blank=():Draft=>({id:null,updatedAt:null,name:"My route",departure:today+"T"+workStart,workEnd:today+"T"+workEnd,breakStart:"",breakEnd:"",start:defaultPoint(prefs.current.startId),end:defaultPoint(prefs.current.endId),stops:[]});
   const [draft,setDraft]=useState<Draft>(blank);
   const [saved,setSaved]=useState(routes);
   const [tab,setTab]=useState<"current"|"saved">("current");
@@ -59,15 +63,16 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
   useEffect(()=>{
     revision.current++;
     const {routes,offices,requestedRoute,addAccountId,addPlace}=refs.current;
+    prefs.current=loadFieldPreferences(userId);setNavProvider(prefs.current.navigation);
     let value:Draft=blank();
     try {const cached=JSON.parse(localStorage.getItem(storageKey)||"null") as Draft|null;if(cached&&Array.isArray(cached.stops)&&cached.stops.length<=20&&typeof cached.departure==="string") value=cached;} catch {}
     const selected=requestedRoute?routes.find(r=>r.id===requestedRoute):null;
     if(selected) value=fromSaved(selected);
-    if(addAccountId){const office=offices.find(o=>o.id===addAccountId),p=office?point(office):null;if(p&&!value.stops.some(s=>s.accountId===addAccountId)&&value.stops.length<20){value={...value,start:value.start??p,stops:[...value.stops,stop(p)]};}}
+    if(addAccountId){const office=offices.find(o=>o.id===addAccountId),p=office?point(office):null;if(p&&!value.stops.some(s=>s.accountId===addAccountId)&&value.stops.length<20){value={...value,start:value.start??p,stops:[...value.stops,newStop(p)]};}}
     if(addPlace){const existing=offices.map(point).find(p=>p&&sameRouteLocation(p,addPlace));const p=existing??addPlace;
       if(value.stops.some(s=>sameRouteLocation(s,p)))setMessage("That office is already in this route.");
       else if(value.stops.length>=20)setMessage("This planner supports up to 20 offices.");
-      else value={...value,start:value.start??p,stops:[...value.stops,stop(p)]};
+      else value={...value,start:value.start??p,stops:[...value.stops,newStop(p)]};
       try{localStorage.setItem(storageKey,JSON.stringify(value));const url=new URL(window.location.href);url.searchParams.delete("place");window.history.replaceState(null,"",url.pathname+url.search);}catch{}
     }
     let lassoAdded=false;
@@ -90,7 +95,7 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
           if(value.stops.length&&!window.confirm("Create a new route from the lasso selection? Your current local draft will be replaced; saved routes are kept.")){
             setMessage("Lasso canceled. Current route kept.");
           }else{
-            value={...blank(),name:"Lasso route",start:points[0],stops:points.map(stop)};
+            value={...blank(),name:"Lasso route",start:defaultPoint(prefs.current.startId)??points[0],stops:points.map(newStop)};
             lassoAdded=true;
             setMessage(points.length+" clinics selected. Set your start, then Optimize and Save. No new accounts created.");
           }
@@ -120,7 +125,7 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[signature,ready]);
   const time=(iso:string)=>new Date(iso).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:timezone});
-  function add(p:RoutePoint){if(target==="start")update({...draft,start:p});else if(target==="end")update({...draft,end:p});else{if(draft.stops.length>=20){setMessage("This planner supports up to 20 offices.");return;}if(draft.stops.some(s=>sameRouteLocation(s,p))){setMessage("That office is already in this route.");return;}update({...draft,start:draft.start??p,stops:[...draft.stops,stop(p)]});}setAdding(false);setSearch("");setAddress("");}
+  function add(p:RoutePoint){if(target==="start")update({...draft,start:p});else if(target==="end")update({...draft,end:p});else{if(draft.stops.length>=20){setMessage("This planner supports up to 20 offices.");return;}if(draft.stops.some(s=>sameRouteLocation(s,p))){setMessage("That office is already in this route.");return;}update({...draft,start:draft.start??p,stops:[...draft.stops,newStop(p)]});}setAdding(false);setSearch("");setAddress("");}
   function move(from:number,to:number){
     if(from===to||to<0||to>=draft.stops.length)return;
     const low=Math.min(from,to),high=Math.max(from,to);
@@ -149,7 +154,7 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
   }
   function addPriorities(){
     const available = priorityAccountIds.flatMap(id => { const office=offices.find(o=>o.id===id); const p=office?point(office):null; return p?[p]:[]; });
-    const additions = available.filter(p=>!draft.stops.some(s=>s.accountId===p.accountId||s.key===p.key)).slice(0,Math.max(0,20-draft.stops.length)).map(stop);
+    const additions = available.filter(p=>!draft.stops.some(s=>s.accountId===p.accountId||s.key===p.key)).slice(0,Math.max(0,20-draft.stops.length)).map(newStop);
     if(!additions.length){setMessage("No new routable priority accounts fit this draft. Check account coordinates or route capacity.");return;}
     update({...draft,start:draft.start??additions[0],stops:[...draft.stops,...additions]});
     setMessage("Added "+additions.length+" priority visits to your draft. Existing stops and fixed appointments were kept. Review before saving or optimizing."+(available.length<priorityAccountIds.length?" Some priority accounts need map coordinates.":""));
@@ -158,7 +163,7 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
     const ordered=offices.filter(o=>point(o)).sort((a,b)=>{
       const score=(o:PlannerOffice)=>(o.nextFollowUp&&Date.parse(o.nextFollowUp)<Date.now()?1000:0)+o.tasks.length*20+(o.lastVisit?Math.min(180,(Date.now()-Date.parse(o.lastVisit))/86400000):180);
       return score(b)-score(a);
-    }).slice(0,16).map(o=>stop(point(o)!));
+    }).slice(0,16).map(o=>newStop(point(o)!));
     update({...draft,start:draft.start??ordered[0]??null,stops:ordered});setMessage("Suggested from overdue follow-ups and recorded engagement. Tap Optimize for road efficiency; this is a record-based suggestion, not a prediction.");
   }
   function touchMove(event:React.PointerEvent<HTMLButtonElement>){
@@ -168,7 +173,7 @@ export function RoutePlanner({userId,timezone,workStart,workEnd,offices,routes,r
     if(row){const index=Number(row.dataset.stopIndex);if(Number.isInteger(index))setDragIndex(index);}
   }
   const first=draft.stops[0];
-  const navigation=first?directionsUrl({lat:first.lat,lng:first.lng}):null;
+  const navigation=first?navigationLink({lat:first.lat,lng:first.lng},navProvider):null;
   return <div className="route-workspace mx-auto w-full min-w-0 max-w-3xl px-3 pt-3 pb-6 sm:px-4">
     <div className="mb-4 flex items-center justify-between"><h1 className="text-2xl font-semibold">Routes</h1><Link href="/map" className={button}><MapIcon className="size-4"/>Map</Link></div>
     <div role="tablist" aria-label="Route views" className="mb-4 grid grid-cols-2 rounded-xl bg-slate-200/70 p-1">
