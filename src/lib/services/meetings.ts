@@ -1,3 +1,4 @@
+import { resolveMeetingOfficeName } from "@/lib/domain/meetings";
 import { workspaceAccess } from "../workspace-access";
 import type { Db } from "../db";
 import { appUrl } from "../permissions";
@@ -95,10 +96,9 @@ export async function submitMeetingRequest(
   });
   if (link && !await workspaceAccess(db, link.organizationId,true)) return { ok: false as const, error: "This workspace is unavailable. Please contact the representative." };
   if (!link?.schedulingInvitationId) return { ok: false as const, error: "This scheduling invitation link is not valid." };
-  const officeName = input.officeName.trim();
   const requesterName = input.requesterName.trim();
   const purpose = input.purpose.trim();
-  if (officeName.length < 2 || requesterName.length < 2 || purpose.length < 8) {
+  if (requesterName.length < 2 || requesterName.length > 200 || purpose.length < 8 || purpose.length > 2000) {
     return { ok: false as const, error: "Office name, your name, and the meeting purpose are required." };
   }
 
@@ -107,7 +107,7 @@ export async function submitMeetingRequest(
       await tx.$queryRaw`SELECT id FROM "SchedulingInvitation" WHERE id = ${link.schedulingInvitationId} FOR UPDATE`;
       const invitation = await tx.schedulingInvitation.findUnique({
         where: { id: link.schedulingInvitationId! },
-        include: { slots: true },
+        include: { slots: true, account: { select: { name: true } } },
       });
       if (!invitation) throw new Error("This scheduling invitation link is not valid.");
       const access = invitationAccess({
@@ -128,6 +128,8 @@ export async function submitMeetingRequest(
             : "This scheduling invitation has expired. To request another meeting or lunch and learn, please submit a new request or contact your representative.",
         );
       }
+      const officeName = resolveMeetingOfficeName(invitation.account?.name ?? null, input.officeName);
+      if (!officeName) throw new Error("Enter your office or practice name (2–200 characters).");
       const slot = invitation.slots.find((item) => item.id === input.slotId);
       if (!slot) throw new Error("That time was not offered on this invitation.");
       const created = await tx.meetingRequest.create({

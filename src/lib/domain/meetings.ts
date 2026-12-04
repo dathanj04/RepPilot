@@ -113,3 +113,9 @@ export function parseMicrosoftSchedule(body: unknown): BusyInterval[] {
   }
   return intervals;
 }
+
+/** Bound invitations use the account name, never a visitor-supplied override. */
+export function resolveMeetingOfficeName(boundName: string | null, enteredName: string): string | null {
+  const name = (boundName ?? enteredName).trim();
+  return name.length >= 2 && name.length <= 200 ? name : null;
+}

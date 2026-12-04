@@ -13,6 +13,7 @@ export function MeetingRequestForm({
   officeName: string;
 }) {
   const [slotId, setSlotId] = useState(slots[0]?.id ?? "");
+  const [enteredOfficeName, setEnteredOfficeName] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [purpose, setPurpose] = useState("Introductory meeting with the care team.");
@@ -33,8 +34,8 @@ export function MeetingRequestForm({
             token,
             intent: "request",
             slotId,
-            officeName,
-            requesterName: name,
+            officeName: officeName || enteredOfficeName.trim(),
+            requesterName: name.trim(),
             requesterEmail: email,
             purpose,
           });
@@ -52,14 +53,15 @@ export function MeetingRequestForm({
           </label>
         ))}
       </fieldset>
-      <input value={name} onChange={(event) => setName(event.target.value)} required placeholder="Your name" aria-label="Your name" className="h-12 rounded-xl border border-slate-200 bg-white px-3" />
+      {!officeName ? <label className="grid gap-1 text-sm font-medium">Office or practice name <span className="sr-only">(required)</span><input name="officeName" autoComplete="organization" value={enteredOfficeName} onChange={(event) => setEnteredOfficeName(event.target.value)} required minLength={2} maxLength={200} placeholder="Enter your office name" className="h-12 rounded-xl border border-slate-200 bg-white px-3" /></label> : null}
+      <input value={name} minLength={2} maxLength={200} onChange={(event) => setName(event.target.value)} required placeholder="Your name" aria-label="Your name" className="h-12 rounded-xl border border-slate-200 bg-white px-3" />
       <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" placeholder="Work email (optional)" aria-label="Work email" className="h-12 rounded-xl border border-slate-200 bg-white px-3" />
-      <textarea value={purpose} onChange={(event) => setPurpose(event.target.value)} required aria-label="Meeting purpose" className="rounded-xl border border-slate-200 bg-white p-3 text-sm" rows={3} />
-      <button disabled={pending || !slotId} className="h-12 rounded-xl bg-[#19B78A] font-semibold text-[#06281f] disabled:opacity-50" type="submit">
+      <textarea value={purpose} minLength={8} maxLength={2000} onChange={(event) => setPurpose(event.target.value)} required aria-label="Meeting purpose" className="rounded-xl border border-slate-200 bg-white p-3 text-sm" rows={3} />
+      <button disabled={pending || !slotId || (officeName || enteredOfficeName).trim().length < 2 || name.trim().length < 2 || purpose.trim().length < 8} className="h-12 rounded-xl bg-[#19B78A] font-semibold text-[#06281f] disabled:opacity-50" type="submit">
         {pending ? "Sending…" : "Request this time"}
       </button>
       <p className="text-xs text-[#66758B]">Requesting a time does not confirm the representative&apos;s calendar.</p>
-      {error ? <p className="rounded-xl bg-[#FDECEC] px-3 py-3 text-sm text-[#D94B4B]">{error}</p> : null}
+      {error ? <p role="alert" className="rounded-xl bg-[#FDECEC] px-3 py-3 text-sm text-[#D94B4B]">{error}</p> : null}
     </form>
   );
 }

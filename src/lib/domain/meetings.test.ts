@@ -114,3 +114,10 @@ describe("conflicts", () => {
     ).toHaveLength(1);
   });
 });
+
+import { resolveMeetingOfficeName } from "./meetings";
+describe("generic and office-bound meeting requests", () => {
+  it("accepts a generic invitation with the entered office name", () => { expect(resolveMeetingOfficeName(null, "  Example Clinic  ")).toBe("Example Clinic"); });
+  it("rejects missing and whitespace-only office names", () => { expect(resolveMeetingOfficeName(null, "")).toBeNull(); expect(resolveMeetingOfficeName(null, "  ")).toBeNull(); });
+  it("uses the linked office even if the visitor submits another name", () => { expect(resolveMeetingOfficeName("Linked Clinic", "Other Clinic")).toBe("Linked Clinic"); expect(resolveMeetingOfficeName("Linked Clinic", "")).toBe("Linked Clinic"); });
+});
