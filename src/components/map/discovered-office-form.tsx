@@ -8,13 +8,13 @@ import type { PlaceCandidate } from "@/lib/maps/provider";
 import { discoveredRoutePoint } from "@/lib/domain/discovered-route-point";
 import { suggestedSpecialty } from "@/lib/maps/discovery";
 
-export function DiscoveredOfficeForm({ place, query, savedId, onSaved }: { place: PlaceCandidate; query: string; savedId?: string; onSaved: (place: PlaceCandidate, id: string) => void }) {
+export function DiscoveredOfficeForm({ place, query, savedId, onSaved, autoLookup=false }: { place: PlaceCandidate; query: string; savedId?: string; autoLookup?:boolean; onSaved: (place: PlaceCandidate, id: string) => void }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (savedId) return <p role="status" className="mt-2 text-sm font-medium text-emerald-800">Added to your accounts · <Link className="underline" href={`/accounts/${savedId}`}>View account</Link> · <Link className="underline" href={"/route?add="+encodeURIComponent(savedId)}>Add to route</Link></p>;
   const routePoint = discoveredRoutePoint(place);
-  return <><PracticePreview place={place}/>{routePoint?<Link className="mt-2 flex min-h-11 items-center justify-center rounded-lg border border-[#10263E] px-3 text-sm font-semibold" href={"/route?place="+encodeURIComponent(JSON.stringify(routePoint))}>Add to route only</Link>:null}<form className="mt-3 space-y-2" onSubmit={async event => {
+  return <><PracticePreview key={JSON.stringify([place.name,place.street,place.city,place.state,place.zip])} place={place} autoLookup={autoLookup}/>{routePoint?<Link className="mt-2 flex min-h-11 items-center justify-center rounded-lg border border-[#10263E] px-3 text-sm font-semibold" href={"/route?place="+encodeURIComponent(JSON.stringify(routePoint))}>Add to route only</Link>:null}<form className="mt-3 space-y-2" onSubmit={async event => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     setPending(true); setError(null);

@@ -296,7 +296,7 @@ export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey,
       <Recenter center={focus} accuracy={here && focus?.[0] === here.lat && focus?.[1] === here.lng ? here.accuracy : undefined} />
       {discovered.map((place, index) => <CircleMarker key={`discovered-${place.lat}-${place.lng}-${index}`} center={[place.lat, place.lng]} radius={10} pathOptions={{ color: "white", weight: 2, fillColor: savedDiscoveries[discoveryKey(place)] ? "#087f5b" : "#7c3aed", fillOpacity: 1 }}>
         <Tooltip>{place.name} · Search result</Tooltip>
-        <Popup><strong>{place.name}</strong><br />{place.street}<br />{place.city}, {place.state} {place.zip}<br /><DiscoveredOfficeForm place={place} query={discoveryQuery} savedId={savedDiscoveries[discoveryKey(place)]} onSaved={markSaved} /></Popup>
+        <Popup maxWidth={320} minWidth={220} maxHeight={Math.min(420,typeof window==="undefined"?420:Math.max(200,window.innerHeight-280))}><strong>{place.name}</strong><br />{place.street}<br />{place.city}, {place.state} {place.zip}<br /><DiscoveredOfficeForm place={place} query={discoveryQuery} savedId={savedDiscoveries[discoveryKey(place)]} onSaved={markSaved} autoLookup /></Popup>
       </CircleMarker>)}
       {boundary ? <Polygon positions={boundary} pathOptions={{ color: "#19B78A", weight: 2, fillOpacity: 0.05 }} /> : null}
       {here ? <Circle center={[here.lat, here.lng]} radius={Math.max(1, here.accuracy)} interactive={false} pathOptions={{ color: "#2563eb", fillColor: "#60a5fa", weight: 1, fillOpacity: 0.12 }} /> : null}
