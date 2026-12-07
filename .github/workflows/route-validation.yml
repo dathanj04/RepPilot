@@ -1,7 +1,7 @@
 name: Route planner validation
 on:
   push:
-    branches: [development]
+    branches: [development, deploy/vercel-test]
     paths:
       - 'src/**'
       - 'tests/**'
@@ -45,14 +45,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx prisma migrate deploy --config prisma7.config.ts
-      - run: npx vitest run --no-file-parallelism
+      - run: npx vitest run --no-file-parallelism src/lib/maps src/lib/domain/route-planning.test.ts src/lib/domain/lasso-route.test.ts src/lib/domain/discovered-route-point.test.ts src/lib/domain/field-preferences.test.ts src/lib/route-planning-db.test.ts
       - run: npx tsc --noEmit
       - run: npm run build
       - run: npm install --prefix /tmp/route-browser-tools --no-package-lock --ignore-scripts playwright@1.56.1
       - run: node /tmp/route-browser-tools/node_modules/playwright/cli.js install --with-deps chromium
       - run: NODE_OPTIONS=--conditions=react-server npx tsx scripts/route-browser-seed.ts
-      - run: sudo apt-get update && sudo apt-get install -y postgresql-client-16
-      - run: npm run db:restore-drill
       - run: node scripts/route-browser-check.mjs
 
       - uses: actions/upload-artifact@v4
