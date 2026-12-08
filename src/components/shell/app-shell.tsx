@@ -48,8 +48,8 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex h-dvh flex-col md:pl-64">
         <header className="z-30 flex h-20 shrink-0 items-center justify-between border-b border-slate-200 bg-white/90 px-4 backdrop-blur-xl md:px-8">
           <div>
-            <p className="text-sm font-semibold text-[#10263E]">{user.organizationName}</p>
-            <p className="text-xs text-[#66758B]">{user.name}</p>
+            <p className="text-sm font-semibold text-[#10263E]">RepPilot</p>
+            <p className="text-xs text-[#66758B]">{user.name} · {user.organizationName}</p>
           </div>
           <div className="flex items-center gap-3">
           <Link href="/accounts/new" className="hidden h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium transition-colors hover:bg-slate-50 sm:inline-flex"><Plus className="size-4" aria-hidden="true" /> Add practice</Link>

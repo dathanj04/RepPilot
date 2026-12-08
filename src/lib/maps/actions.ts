@@ -7,7 +7,9 @@ import { consumeSharedRateLimit } from "@/lib/domain/rate-limit-store";
 import { appointmentTravelWarnings, formatDriveDuration } from "@/lib/maps/provider";
 import { computeDrive, searchPlaces, geocodeAddress } from "@/lib/maps/google";
 import { findDuplicateAccount } from "@/lib/services/accounts";
-import { googleMapsServerKey } from "@/lib/maps-config";
+import * as tomtom from "./tomtom";
+import { placesInArea, validSearchArea, type SearchArea } from "./search-area";
+import { googleMapsServerKey, tomtomMapsKey } from "@/lib/maps-config";
 
 const TRAVEL_BUFFER_MINUTES = 10;
 
@@ -34,24 +36,26 @@ async function recordMapsCall(input: { organizationId: string; actorId: string; 
   });
 }
 
-export async function searchPlacesAction(query: string, bias: { lat: number; lng: number } | null) {
+export async function searchPlacesAction(query: string, bias: { lat: number; lng: number } | null, area?: SearchArea | null) {
   const user = await getCurrentUser();
   const text = query.trim();
+  if (area && !validSearchArea(area)) return { configured: true, places: [], message: "Move or zoom the map to select a valid search area." };
   if (text.length < 3 || text.length > 120) {
-    return { configured: Boolean(googleMapsServerKey()), places: [], message: "Enter at least 3 characters, such as a specialty and city." };
+    return { configured: Boolean(tomtomMapsKey() || googleMapsServerKey()), places: [], message: "Enter at least 3 characters, such as a specialty and city." };
   }
-  if (!googleMapsServerKey()) {
+  if (!tomtomMapsKey() && !googleMapsServerKey()) {
     return {
       configured: false,
       places: [],
-      message: "Places search needs a server Google Maps key with the Places API (New) enabled. No sample offices were added.",
+      message: "Configure TomTom or Google Places. No sample offices were added.",
     };
   }
   const limit = await consumeSharedRateLimit(prisma, `maps:places:${user.id}`, 20, 10 * 60_000);
   if (!limit.ok) {
     return { configured: true, places: [], message: "Places search is paused for a few minutes so this organization does not burn the map quota." };
   }
-  const result = await searchPlaces({ query: text, bias: validPoint(bias) });
+  const searchCenter = validSearchArea(area) ? { lat: (area.north + area.south) / 2, lng: (area.east + area.west) / 2 } : validPoint(bias);
+  const result = tomtomMapsKey() ? await tomtom.searchPlaces({ query: text, bias: searchCenter, area }) : await searchPlaces({ query: text, bias: searchCenter });
   if (result.status !== "ok") {
     await recordMapsCall({
       organizationId: user.organizationId,
@@ -74,9 +78,9 @@ export async function searchPlacesAction(query: string, bias: { lat: number; lng
     resultCount: result.value.length,
   });
   if (result.value.length === 0) {
-    return { configured: true, places: [], message: "Google Places returned no office with a complete street address. Nothing was invented." };
+    return { configured: true, places: [], message: "Places search returned no office with a complete street address. Nothing was invented." };
   }
-  return { configured: true, places: result.value, message: "These results are not saved until you add an office." };
+  return { configured: true, places: placesInArea(result.value, area), message: "These results are not saved until you add an office." };
 }
 
 export async function addDiscoveredAccountAction(formData: FormData) {

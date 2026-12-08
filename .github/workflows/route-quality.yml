@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feat/route-workspace]
+    branches: [feat/route-workspace, fix/territory-map-tools]
 permissions:
   contents: read
 jobs:
@@ -49,5 +49,5 @@ jobs:
           echo "::add-mask::$key"
           echo "TOKEN_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
       - run: npm run test
-      - run: npx eslint src/components/route src/lib/maps 'src/app/(app)/route'
+      - run: npx eslint src/components/route src/components/map src/lib/maps 'src/app/(app)/route' 'src/app/(app)/map'
       - run: npx next build

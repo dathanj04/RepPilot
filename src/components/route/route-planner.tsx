@@ -34,12 +34,14 @@ export function RoutePlanner({
   savedRoutes,
   offices,
   googleMapsKey,
+  initialAccountIds = [],
 }: {
   savedRoutes: { id: string; createdAt: string; summary: string | null; settings: RouteSettings | null; stops: { accountId: string; name: string; reason: string }[] }[];
   offices: Office[];
   googleMapsKey: string;
+  initialAccountIds?: string[];
 }) {
-  const [mobileView, setMobileView] = useState<"map" | "itinerary">("map");
+  const [mobileView, setMobileView] = useState<"map" | "itinerary">(initialAccountIds.length ? "itinerary" : "map");
   const [expanded, setExpanded] = useState(true);
   const [dragId, setDragId] = useState<string | null>(null);
   const touchTarget = useRef<string | null>(null);
@@ -55,7 +57,7 @@ export function RoutePlanner({
   const [origin, setOrigin] = useState<{lat: number; lng: number} | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<"current" | "saved">("current");
-  const [stops, setStops] = useState<Stop[]>([]);
+  const [stops, setStops] = useState<Stop[]>(() => initialAccountIds.flatMap(id => { const office = offices.find(item => item.id === id); return office ? [{ accountId: office.id, name: office.name, reasons: ["Selected on territory map"], straightLineMiles: null, lat: office.lat, lng: office.lng }] : []; }));
   const [note, setNote] = useState("");
   const [message, setMessage] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
