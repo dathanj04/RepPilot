@@ -96,6 +96,7 @@ export async function searchPlaces(
 export async function computeDrive(
   points: LatLng[],
   fetchImpl: FetchLike = fetch,
+  optimize = false,
 ): Promise<MapsCallResult<DrivePlan>> {
   const key = googleMapsServerKey();
   if (!key) return { status: "not_configured" };
@@ -110,6 +111,7 @@ export async function computeDrive(
     intermediates: intermediates.map((point) => ({
       location: { latLng: { latitude: point.lat, longitude: point.lng } },
     })),
+    ...(optimize ? { optimizeWaypointOrder: true } : {}),
     travelMode: "DRIVE",
     routingPreference: "TRAFFIC_AWARE",
     departureTime: new Date().toISOString(),
@@ -123,7 +125,7 @@ export async function computeDrive(
       headers: {
         "Content-Type": "application/json",
         "X-Goog-Api-Key": key,
-        "X-Goog-FieldMask": "routes.duration,routes.staticDuration,routes.distanceMeters,routes.legs.duration,routes.legs.distanceMeters,routes.polyline.encodedPolyline",
+        "X-Goog-FieldMask": "routes.duration,routes.staticDuration,routes.distanceMeters,routes.legs.duration,routes.legs.distanceMeters,routes.polyline.encodedPolyline" + (optimize ? ",routes.optimizedIntermediateWaypointIndex" : ""),
       },
       body: JSON.stringify(body),
     });
