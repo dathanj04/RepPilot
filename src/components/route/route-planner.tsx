@@ -8,6 +8,7 @@ import { saveRouteAction, suggestRouteAction } from "@/lib/actions";
 import { multiStopDirectionsUrl } from "@/lib/domain/distance";
 import { computeDriveAction, resolveRouteAddressAction } from "@/lib/maps/actions";
 import { formatDriveDuration } from "@/lib/maps/provider";
+import type { RouteSettings } from "@/lib/maps/route-settings";
 import { buildRouteSchedule, formatScheduleTime } from "@/lib/maps/route-schedule";
 
 type Office = { id: string; name: string; address: string; lat: number | null; lng: number | null };
@@ -30,14 +31,12 @@ type DriveView = {
 };
 
 export function RoutePlanner({
-  saved,
+  savedRoutes,
   offices,
-  savedSummary,
   googleMapsKey,
 }: {
-  saved: { name: string; reason: string; id: string }[];
+  savedRoutes: { id: string; createdAt: string; summary: string | null; settings: RouteSettings | null; stops: { accountId: string; name: string; reason: string }[] }[];
   offices: Office[];
-  savedSummary: string | null;
   googleMapsKey: string;
 }) {
   const [mobileView, setMobileView] = useState<"map" | "itinerary">("map");
@@ -102,6 +101,7 @@ export function RoutePlanner({
       const result = await saveRouteAction({
         accountIds: stops.map((stop) => stop.accountId),
         reasons: Object.fromEntries(stops.map((stop) => [stop.accountId, stop.reasons.join(". ")])),
+        settings: { workStart, workEnd, defaultMinutes, visitMinutes, startMode, finishMode, startAddress, finishAddress },
       });
       setMessage("error" in result ? result.error ?? "The route was not saved." : "Route saved.");
     });
@@ -180,7 +180,7 @@ export function RoutePlanner({
           {startMode === "address" && <label className="grid gap-1 text-sm">Starting street address<input disabled={pending} value={startAddress} onChange={event => { clearDrive(); setStartAddress(event.target.value); }} maxLength={250} placeholder="Street, city, state, ZIP" className="h-11 rounded-lg border px-2" /></label>}
           {finishMode === "address" && <label className="grid gap-1 text-sm">Ending street address<input disabled={pending} value={finishAddress} onChange={event => { clearDrive(); setFinishAddress(event.target.value); }} maxLength={250} placeholder="Street, city, state, ZIP" className="h-11 rounded-lg border px-2" /></label>}
         </div>
-        <p className="mt-2 text-xs text-slate-500">Calculate the route to resolve your endpoints. Address settings are not saved yet.</p>
+        <p className="mt-2 text-xs text-slate-500">Calculate the route to resolve your endpoints. Save Route stores your selected addresses and settings.</p>
       </details>
       <details className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
         <summary className="cursor-pointer font-semibold text-[#10263E]">Working hours & visit settings</summary>
@@ -189,7 +189,7 @@ export function RoutePlanner({
           <label className="grid gap-1 text-xs text-slate-600">Finish working<input type="time" value={workEnd} onChange={event => setWorkEnd(event.target.value)} className="h-11 rounded-lg border border-slate-200 px-2 text-sm" /></label>
           <label className="grid gap-1 text-xs text-slate-600">Default visit duration<select value={defaultMinutes} onChange={event => setDefaultMinutes(Number(event.target.value))} className="h-11 rounded-lg border border-slate-200 px-2 text-sm">{[5,10,15,20,30,45,60,90,120].map(minutes => <option key={minutes} value={minutes}>{minutes} min</option>)}</select></label>
         </div>
-        <p className="mt-2 text-xs text-slate-500">Planning estimates use the latest calculated driving legs and selected workday start, not confirmed appointment times. Settings are not saved with the route yet.</p>
+        <p className="mt-2 text-xs text-slate-500">Planning estimates use the latest calculated driving legs and selected workday start, not confirmed appointment times. Save Route stores your working hours and visit durations.</p>
         {workEnd <= workStart && <p role="alert" className="mt-2 text-sm text-amber-800">Finish time must be after start time on the same day.</p>}
         {schedule && <p className="mt-2 text-sm font-semibold text-[#10263E]">Estimated finish: {formatScheduleTime(schedule.finish)}{!origin ? " (starting at first practice)" : ""}</p>}
         {schedule && schedule.overrun > 0 && <p role="alert" className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">Route exceeds working hours by {schedule.overrun} minutes.</p>}
@@ -275,22 +275,45 @@ export function RoutePlanner({
         </div>
       ) : null}
       </div>
-      {tab === "saved" && (saved.length > 0 ? (
+      {tab === "saved" && (savedRoutes.length > 0 ? (
         <section>
-          <h2 className="text-sm font-semibold">Last saved route</h2>
-          {savedSummary ? <p className="mt-1 text-sm text-[#66758B]">{savedSummary}</p> : null}
-          <ol className="mt-2 space-y-2">
-            {saved.map((stop, index) => (
-              <li key={stop.id} className="rounded-xl bg-white p-3 text-sm ring-1 ring-slate-200">
-                <p className="font-medium">{index + 1}. {stop.name}</p>
-                <p className="text-[#66758B]">{stop.reason}</p>
-              </li>
-            ))}
-          </ol>
+          <h2 className="text-sm font-semibold">Recent saved routes</h2>
+          <div className="mt-3 space-y-3">
+            {savedRoutes.map(route => <article key={route.id} className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><p className="font-semibold text-[#10263E]">{new Date(route.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p><p className="text-xs text-slate-500">{route.stops.length} stops{route.settings ? " · Settings saved" : " · Legacy route"}</p></div>
+                <button type="button" disabled={pending} onClick={() => restoreRoute(route)} className="rounded-xl bg-[#10263E] px-4 py-3 text-sm font-semibold text-white">Load Route</button>
+              </div>
+              <p className="mt-2 text-sm text-slate-600">{route.stops.map(stop => stop.name).join(" → ")}</p>
+            </article>)}
+          </div>
         </section>
       ) : <p className="rounded-xl bg-white p-4 text-sm text-slate-500">No saved route yet.</p>)}
     </div>
   );
+
+  function restoreRoute(route: typeof savedRoutes[number]) {
+    if (pending) return;
+    clearDrive();
+    const restored = route.stops.flatMap(stop => {
+      const office = offices.find(item => item.id === stop.accountId);
+      return office ? [{ accountId: office.id, name: office.name, lat: office.lat, lng: office.lng, reasons: [stop.reason], straightLineMiles: null }] : [];
+    });
+    setStops(restored);
+    const settings = route.settings;
+    setWorkStart(settings?.workStart ?? "08:00");
+    setWorkEnd(settings?.workEnd ?? "17:00");
+    setDefaultMinutes(settings?.defaultMinutes ?? 15);
+    setVisitMinutes(settings?.visitMinutes ?? {});
+    setStartMode(settings?.startMode ?? "current");
+    setFinishMode(settings?.finishMode ?? "last");
+    setStartAddress(settings?.startAddress ?? "");
+    setFinishAddress(settings?.finishAddress ?? "");
+    setSelectedId(null);
+    setNote("");
+    setMessage(restored.length === route.stops.length ? "Route restored. Calculate again for current driving estimates." : "Route restored with inactive or unavailable offices omitted. Recalculate before navigation.");
+    setTab("current");
+  }
 
   function reorder(fromId: string, toId: string) {
     if (pending || fromId === toId) return;
