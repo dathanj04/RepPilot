@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 const RouteMap = dynamic(() => import("./route-map").then(mod => mod.RouteMap), { ssr: false, loading: () => <div className="grid h-[360px] place-items-center rounded-2xl bg-slate-100 text-sm">Loading map…</div> });
@@ -40,6 +40,10 @@ export function RoutePlanner({
   savedSummary: string | null;
   googleMapsKey: string;
 }) {
+  const [mobileView, setMobileView] = useState<"map" | "itinerary">("map");
+  const [expanded, setExpanded] = useState(true);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const touchTarget = useRef<string | null>(null);
   const [workStart, setWorkStart] = useState("08:00");
   const [workEnd, setWorkEnd] = useState("17:00");
   const [defaultMinutes, setDefaultMinutes] = useState(15);
@@ -168,7 +172,7 @@ export function RoutePlanner({
           <button className="h-12 rounded-xl bg-white px-4 text-sm font-medium ring-1 ring-slate-200" type="submit">Add</button>
         </form>
       </div>
-      <details open className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+      <details className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
         <summary className="cursor-pointer font-semibold text-[#10263E]">Start & finish locations</summary>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="grid gap-1 text-sm">Start<select disabled={pending} value={startMode} onChange={event => { clearDrive(); setStartMode(event.target.value as typeof startMode); }} className="h-11 rounded-lg border px-2"><option value="current">Current location</option><option value="address">Custom address</option><option value="first">First practice</option></select></label>
@@ -178,7 +182,7 @@ export function RoutePlanner({
         </div>
         <p className="mt-2 text-xs text-slate-500">Calculate the route to resolve your endpoints. Address settings are not saved yet.</p>
       </details>
-      <details open className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+      <details className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
         <summary className="cursor-pointer font-semibold text-[#10263E]">Working hours & visit settings</summary>
         <div className="mt-3 grid gap-3 sm:grid-cols-3">
           <label className="grid gap-1 text-xs text-slate-600">Start working<input type="time" value={workStart} onChange={event => setWorkStart(event.target.value)} className="h-11 rounded-lg border border-slate-200 px-2 text-sm" /></label>
@@ -195,9 +199,10 @@ export function RoutePlanner({
       {warnings.map((warning) => (
         <p key={warning} className="rounded-xl bg-[#FFF6E8] px-3 py-2 text-sm text-[#10263E] ring-1 ring-[#F3B544]">{warning}</p>
       ))}
+      <div className="flex gap-2 xl:hidden" role="group" aria-label="Mobile route view">{(["map", "itinerary"] as const).map(view => <button key={view} type="button" aria-pressed={mobileView === view} onClick={() => setMobileView(view)} className={`flex-1 rounded-xl px-3 py-3 text-sm font-semibold ${mobileView === view ? "bg-[#10263E] text-white" : "bg-white ring-1 ring-slate-200"}`}>{view === "map" ? "Map" : "Itinerary"}</button>)}</div>
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-      <div className="min-w-0 space-y-3">
-      {tab === "current" && <RouteMap apiKey={googleMapsKey} stops={stops} origin={origin} destination={destination} encodedPolyline={drive?.encodedPolyline ?? null} selectedId={selectedId} onSelect={setSelectedId} />}
+      <div className={`min-w-0 space-y-3 ${mobileView === "map" ? "block" : "hidden xl:block"}`}>
+      {tab === "current" && <RouteMap apiKey={googleMapsKey} stops={stops} origin={origin} destination={destination} encodedPolyline={drive?.encodedPolyline ?? null} selectedId={selectedId} onSelect={id => { setSelectedId(id); setExpanded(true); }} />}
       <div className="grid grid-cols-2 gap-3 rounded-2xl bg-white p-4 ring-1 ring-slate-200 sm:grid-cols-3">
         <div><p className="text-xs text-slate-500">Route stops</p><p className="text-xl font-bold text-[#10263E]">{stops.length}</p></div>
         <div><p className="text-xs text-slate-500">Driving distance</p><p className="text-xl font-bold text-[#10263E]">{drive ? `${(drive.distanceMeters / 1609.344).toFixed(1)} mi` : "—"}</p></div>
@@ -216,9 +221,9 @@ export function RoutePlanner({
       ) : null}
       </div>
       {stops.length > 0 ? (
-        <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200"><h2 className="mb-4 text-lg font-bold text-[#10263E]">Today’s Route</h2><ol className="space-y-3 border-l-2 border-violet-100 pl-4">
+        <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200"><div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-lg font-bold text-[#10263E]">Today’s Route <span className="text-sm font-normal text-slate-500">({stops.length})</span></h2><button type="button" aria-expanded={expanded} aria-controls="route-itinerary" onClick={() => setExpanded(value => !value)} className="rounded-lg px-3 py-2 text-xs font-semibold ring-1 ring-slate-200 xl:hidden">{expanded ? "Collapse" : "Expand"}</button></div><ol id="route-itinerary" className={`space-y-3 border-l-2 border-violet-100 pl-3 ${expanded || mobileView === "itinerary" ? "block" : "hidden xl:block"}`}>
           {stops.map((stop, index) => (
-            <li key={stop.accountId} className={`rounded-2xl p-4 ring-1 ${selectedId === stop.accountId ? "bg-violet-50 ring-violet-400" : "bg-white ring-slate-200"}`}>
+            <li key={stop.accountId} data-route-stop={stop.accountId} onDragOver={event => { if (dragId && !pending) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; } }} onDrop={event => { event.preventDefault(); if (dragId) reorder(dragId, stop.accountId); setDragId(null); }} className={`rounded-2xl p-4 ring-1 ${dragId === stop.accountId ? "opacity-60" : ""} ${selectedId === stop.accountId ? "bg-violet-50 ring-violet-400" : "bg-white ring-slate-200"}`}>
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <button type="button" onClick={() => setSelectedId(stop.accountId)} className="flex items-center gap-2 text-left font-semibold text-[#10263E]"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#783BE8] text-sm text-white">{index + 1}</span>{stop.name}</button>
@@ -234,7 +239,8 @@ export function RoutePlanner({
                     {stop.reasons.map((reason) => <li key={reason}>{reason}</li>)}
                   </ul>
                 </div>
-                <div className="grid gap-1">
+                <div className="grid shrink-0 gap-1">
+                  <button type="button" disabled={pending} draggable={!pending} aria-label={`Drag to reorder ${stop.name}`} title="Drag to reorder" className="h-10 cursor-grab touch-none rounded-lg px-2 text-lg text-slate-500 ring-1 ring-slate-200" onDragStart={event => { setDragId(stop.accountId); event.dataTransfer.setData("text/plain", stop.accountId); event.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => setDragId(null)} onPointerDown={event => { if (pending || event.pointerType === "mouse") return; event.currentTarget.setPointerCapture(event.pointerId); touchTarget.current = null; setDragId(stop.accountId); }} onPointerMove={event => { if (event.pointerType === "mouse" || !event.currentTarget.hasPointerCapture(event.pointerId)) return; touchTarget.current = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-route-stop]")?.dataset.routeStop ?? null; }} onPointerUp={event => { if (event.pointerType === "mouse") return; if (touchTarget.current) reorder(stop.accountId, touchTarget.current); touchTarget.current = null; setDragId(null); }} onPointerCancel={() => { touchTarget.current = null; setDragId(null); }}>⠿</button>
                   <button type="button" className="h-8 rounded-lg px-2 text-xs font-medium ring-1 ring-slate-200 disabled:opacity-40" onClick={() => move(index, -1)} disabled={pending || index === 0}>Up</button>
                   <button type="button" className="h-8 rounded-lg px-2 text-xs font-medium ring-1 ring-slate-200 disabled:opacity-40" onClick={() => move(index, 1)} disabled={pending || index === stops.length - 1}>Down</button>
                   <button type="button" className="h-8 rounded-lg px-2 text-xs font-medium text-[#D94B4B] ring-1 ring-slate-200" disabled={pending} onClick={() => { clearDrive(); setStops((current) => current.filter((item) => item.accountId !== stop.accountId)); }}>Remove</button>
@@ -247,7 +253,7 @@ export function RoutePlanner({
       ) : <p className="rounded-2xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">Add offices or suggest stops to build today’s route.</p>}
       </div>
       {stops.length > 0 ? (
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="sticky bottom-0 z-10 grid gap-2 rounded-2xl border border-slate-200 bg-white/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg backdrop-blur sm:grid-cols-2 xl:static xl:shadow-none">
           <button className="h-12 rounded-xl bg-[#783BE8] text-sm font-semibold text-white disabled:opacity-50" type="button" disabled={pending || startMode === "first" || stops.length < (finishMode === "last" ? 3 : 2)} onClick={() => checkDrive(true)}>
             Optimize Route
           </button>
@@ -257,7 +263,7 @@ export function RoutePlanner({
           </button>
           {navigation && drive && locatedCount === stops.length ? (
             <a className="grid h-12 place-items-center rounded-xl bg-[#10263E] text-sm font-medium text-white" href={navigation} target="_blank" rel="noreferrer">
-              Open in Google Maps
+              Start Route · Google Maps
             </a>
           ) : (
             <p className="grid h-12 place-items-center rounded-xl bg-slate-100 px-3 text-center text-xs text-[#66758B]">Calculate the driving route before opening navigation.</p>
@@ -285,6 +291,22 @@ export function RoutePlanner({
       ) : <p className="rounded-xl bg-white p-4 text-sm text-slate-500">No saved route yet.</p>)}
     </div>
   );
+
+  function reorder(fromId: string, toId: string) {
+    if (pending || fromId === toId) return;
+    clearDrive();
+    setStops(current => {
+      const from = current.findIndex(stop => stop.accountId === fromId);
+      const to = current.findIndex(stop => stop.accountId === toId);
+      if (from < 0 || to < 0) return current;
+      const next = [...current];
+      const [item] = next.splice(from, 1);
+      if (!item) return current;
+      next.splice(to, 0, item);
+      return next;
+    });
+    setMessage("Stop order updated. Calculate the route again to refresh mileage and arrival estimates.");
+  }
 
   function move(index: number, direction: -1 | 1) {
     clearDrive();
