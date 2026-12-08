@@ -137,7 +137,7 @@ export async function addDiscoveredAccountAction(formData: FormData) {
   return { accountId: account.id };
 }
 
-export async function computeDriveAction(input: { origin: { lat: number; lng: number } | null; accountIds: string[] }) {
+export async function computeDriveAction(input: { origin: { lat: number; lng: number } | null; accountIds: string[]; optimize?: boolean }) {
   const user = await getCurrentUser();
   const ids = input.accountIds.filter((id, index) => input.accountIds.indexOf(id) === index);
   if (ids.length > 12) return { configured: Boolean(googleMapsServerKey()), plan: null, warnings: [] as string[], message: "Drive calculations support up to 12 offices. Remove stops before calculating." };
@@ -159,13 +159,13 @@ export async function computeDriveAction(input: { origin: { lat: number; lng: nu
     return { configured: false, plan: null, warnings: [], message: "One of those offices is outside your organization." };
   }
   const byId = new Map(accounts.map((account) => [account.id, account]));
-  const ordered = ids.map((id) => byId.get(id)!);
+  let ordered = ids.map((id) => byId.get(id)!);
   const missing = ordered.filter((account) => account.latitude == null || account.longitude == null);
   const nextLunch = new Map<string, Date>();
   for (const lunch of lunches) {
     if (!nextLunch.has(lunch.accountId)) nextLunch.set(lunch.accountId, lunch.slotStartsAt);
   }
-  const timed = ordered.map((account) => ({
+  let timed = ordered.map((account) => ({
     name: account.name,
     location: account.latitude != null && account.longitude != null ? { lat: account.latitude, lng: account.longitude } : null,
     fixedAt: nextLunch.get(account.id)?.toISOString() ?? null,
@@ -179,6 +179,9 @@ export async function computeDriveAction(input: { origin: { lat: number; lng: nu
     };
   }
   const origin = validPoint(input.origin);
+  if (input.optimize && !origin) return { configured: Boolean(googleMapsServerKey()), plan: null, warnings: [], message: "Allow location access to optimize from your current position." };
+  if (input.optimize && lunches.length > 0) return { configured: Boolean(googleMapsServerKey()), plan: null, warnings: [], message: "A selected office has an upcoming lunch booking. Automatic reordering is disabled to protect appointments; calculate the route in your chosen order instead." };
+  if (input.optimize && ids.length < 3) return { configured: Boolean(googleMapsServerKey()), plan: null, warnings: [], message: "Add at least three offices to optimize while keeping the final stop fixed." };
   const points = [
     ...(origin ? [origin] : []),
     ...ordered.flatMap((account) => {
@@ -206,7 +209,7 @@ export async function computeDriveAction(input: { origin: { lat: number; lng: nu
   if (!limit.ok) {
     return { configured: true, plan: null, warnings: [], message: "Drive-time checks are paused for a few minutes." };
   }
-  const result = await computeDrive(points);
+  const result = await computeDrive(points, fetch, Boolean(input.optimize));
   await recordMapsCall({
     organizationId: user.organizationId,
     actorId: user.id,
@@ -221,9 +224,18 @@ export async function computeDriveAction(input: { origin: { lat: number; lng: nu
       message: result.status === "error" ? result.message : "Routes did not return a drive time.",
     };
   }
-  const originOffset = input.origin ? 1 : 0;
+  if (input.optimize) {
+    const indices = result.value.optimizedOrder;
+    const count = ordered.length - 1;
+    if (!indices || indices.length !== count || new Set(indices).size !== count || indices.some(index => index < 0 || index >= count)) return { configured: true, plan: null, warnings: [], message: "Google did not return a valid optimized order. Your stops were not changed." };
+    const previous = ordered;
+    const previousTimed = timed;
+    ordered = [...indices.map(index => previous[index]!), previous[count]!];
+    timed = [...indices.map(index => previousTimed[index]!), previousTimed[count]!];
+  }
+  const originOffset = origin ? 1 : 0;
   const betweenStops = result.value.legs.slice(originOffset);
-  const labels = input.origin ? ["Your location", ...ordered.map((account) => account.name)] : ordered.map((account) => account.name);
+  const labels = origin ? ["Your location", ...ordered.map((account) => account.name)] : ordered.map((account) => account.name);
   const legs = result.value.legs.map((leg, index) => ({
     from: labels[index] ?? "Stop",
     to: labels[index + 1] ?? "Stop",
@@ -239,10 +251,11 @@ export async function computeDriveAction(input: { origin: { lat: number; lng: nu
       trafficApplied: result.value.trafficApplied,
       summary: formatDriveDuration(result.value.durationSeconds),
       encodedPolyline: result.value.encodedPolyline ?? null,
+      orderedAccountIds: ordered.map(account => account.id),
       legs,
     },
     warnings: appointmentTravelWarnings({ stops: timed, legs: betweenStops, bufferMinutes: TRAVEL_BUFFER_MINUTES }),
-    message: result.value.trafficApplied
+    message: input.optimize ? "Google optimized intermediate stops for road travel. Your final stop stayed fixed." : result.value.trafficApplied
       ? "Drive time is from Google Routes and includes current traffic."
       : "Drive time is from Google Routes. Traffic did not change the no-traffic duration.",
   };
