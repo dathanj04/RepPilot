@@ -38,7 +38,7 @@ export default async function RoutePage() {
       <RoutePlanner
         googleMapsKey={googleMapsBrowserKey()}
         offices={offices.map((office) => ({ id: office.id, name: office.name, lat: office.latitude, lng: office.longitude, address: [office.street, office.city, office.state, office.zip].filter(Boolean).join(", ") }))}
-        savedRoutes={routes.map(route => ({ id: route.id, createdAt: route.createdAt.toISOString(), summary: route.summary, settings: parseRouteSettings(route.settings), stops: route.stops.map(stop => ({ accountId: stop.accountId, name: stop.account.name, reason: stop.reason })) }))
+        savedRoutes={routes.map(route => ({ id: route.id, createdAt: route.createdAt.toISOString(), summary: route.summary, settings: parseRouteSettings(route.settings), stops: route.stops.map(stop => ({ accountId: stop.accountId, name: stop.account.name, reason: stop.reason })) }))}
       />
     </PageFrame>
   );
