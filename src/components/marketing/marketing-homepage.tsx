@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BrandLogo } from "@/components/brand";
 import {
   ArrowRight, BarChart3, Bell, CalendarDays, Check, CheckCircle2, ChevronDown,
   Clock3, ClipboardList, Compass, Layers3, Mail, MapPin, Menu, Navigation,
@@ -56,10 +57,10 @@ function MockRoute() {
 
 export function MarketingHomepage() {
   return <main className="min-h-screen bg-[#050d27] text-white">
-    <div className="bg-gradient-to-r from-[#164be0] to-[#0e71ff] px-4 py-2 text-center text-xs font-medium text-white sm:text-sm">Your territory. Your schedule. One smarter workday. <Link href="/signup" className="ml-2 underline underline-offset-4">Start a 14-day free trial <ArrowRight className="inline" size={13}/></Link></div>
+    <div className="bg-gradient-to-r from-[#164be0] to-[#0e71ff] px-4 py-2 text-center text-xs font-medium text-white sm:text-sm">Now available on the App Store and Google Play. <Link href="/signup" className="ml-2 underline underline-offset-4">Start a 14-day free trial <ArrowRight className="inline" size={13}/></Link></div>
     <div className="relative overflow-hidden bg-[radial-gradient(ellipse_at_75%_20%,#132960_0%,#07112e_42%,#040a20_85%)]">
       <header className="mx-auto flex max-w-7xl items-center justify-between border-b border-white/15 px-5 py-5 sm:px-9">
-        <Link href="/" aria-label="RepPilot home" className="flex items-center gap-3 text-xl font-bold tracking-tight"><Compass size={28} className="text-blue-400" aria-hidden="true" /><span>RepPilot</span></Link>
+        <Link href="/" aria-label="RepPilot home" className="flex items-center gap-3 text-xl font-bold tracking-tight"><BrandLogo /></Link>
         <nav className="hidden items-center gap-7 text-sm font-medium text-slate-300 md:flex">
           <a href="#features" className="hover:text-white">Features</a><a href="#how-it-works" className="hover:text-white">How it works</a><a href="#teams" className="hover:text-white">For teams</a>
           <Link href="/login" className="hover:text-white">Sign in</Link>
@@ -74,7 +75,7 @@ export function MarketingHomepage() {
           <p className="mt-7 max-w-xl text-base leading-8 text-[#bac8e1] sm:text-lg">Plan smarter routes. Map your healthcare accounts. Schedule lunch & learns, stay on top of follow-ups, and keep your team moving — all from one mobile-first workspace.</p>
           <div className="mt-9 flex flex-wrap gap-3"><ButtonLink href="/signup">Start 14-day free trial <ArrowRight size={17}/></ButtonLink><ButtonLink href="mailto:dathan@abagrowth.com?subject=RepPilot%20team%20demo" secondary>Get a demo</ButtonLink></div>
           <a href="#how-it-works" className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-[#78baff] hover:text-white"><PlayCircle size={18}/> See how it works</a>
-          <p className="mt-4 text-xs text-slate-400">Subscription terms are shown before purchase.</p>
+          <p className="mt-4 text-xs text-slate-400">Subscription terms are shown before purchase.</p><div className="mt-6 flex flex-wrap gap-3"><a href="https://apps.apple.com/us/app/reppilot-routes-lunches/id6835507363" className="inline-flex min-h-12 flex-col justify-center rounded-xl border border-white/40 bg-black px-5 py-2 text-white hover:bg-slate-900"><span className="text-[10px]">Download on the</span><span className="text-lg font-semibold leading-tight">App Store</span></a><a href="https://play.google.com/store/apps/details?id=com.reppilot.routesandlunches" className="inline-flex min-h-12 flex-col justify-center rounded-xl border border-white/40 bg-black px-5 py-2 text-white hover:bg-slate-900"><span className="text-[10px]">GET IT ON</span><span className="text-lg font-semibold leading-tight">Google Play</span></a></div>
         </div>
         <div className="relative z-10 mx-auto w-full max-w-md"><div className="absolute -inset-12 rounded-full bg-blue-700/20 blur-[90px]"/><MockRoute /></div>
       </section>
