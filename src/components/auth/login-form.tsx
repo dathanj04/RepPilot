@@ -21,6 +21,7 @@ export function LoginForm() {
   const [state, formAction, pending] = useActionState(loginFormAction, null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   return (
     <form action={formAction} className="space-y-4">
@@ -29,8 +30,8 @@ export function LoginForm() {
         <Input id="email" name="email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className="h-12" required />
       </div>
       <div className="space-y-2">
-        <Label htmlFor="password">Password</Label>
-        <Input id="password" name="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="h-12" required />
+        <div className="flex items-center justify-between"><Label htmlFor="password">Password</Label><button type="button" className="text-sm font-medium text-[#087f5b]" aria-pressed={showPassword} onClick={() => setShowPassword(v => !v)}>{showPassword ? "Hide" : "Show"} password</button></div>
+        <Input id="password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="h-12" required />
       </div>
       {state?.error ? <p className="text-sm text-[#D94B4B]">{state.error}</p> : null}
       <Button type="submit" className="h-12 w-full bg-[#19B78A] text-[#06281f] hover:bg-[#15a37b]" disabled={pending}>
