@@ -40,8 +40,8 @@ export function decodeRoutePolyline(encoded: string): Point[] {
   return result;
 }
 
-export function RouteMap({ apiKey, stops, origin, encodedPolyline, selectedId, onSelect }: {
-  apiKey: string; stops: RouteMapStop[]; origin: Point | null; encodedPolyline: string | null;
+export function RouteMap({ apiKey, stops, origin, destination, encodedPolyline, selectedId, onSelect }: {
+  apiKey: string; stops: RouteMapStop[]; origin: Point | null; destination: Point | null; encodedPolyline: string | null;
   selectedId: string | null; onSelect: (id: string) => void;
 }) {
   const node = useRef<HTMLDivElement>(null);
@@ -81,17 +81,19 @@ export function RouteMap({ apiKey, stops, origin, encodedPolyline, selectedId, o
       if (click) marker.addListener("click", click);
       overlays.push(marker); bounds.extend(point);
     };
-    if (origin) addMarker(origin, "S", "Start — current location", "#008B65", false);
+    const roundTrip = origin && destination && origin.lat === destination.lat && origin.lng === destination.lng;
+    if (origin) addMarker(origin, roundTrip ? "S/E" : "S", roundTrip ? "Start and finish" : "Start", "#008B65", false);
+    if (destination && !roundTrip) addMarker(destination, "F", "Finish", "#10263E", false);
     located.forEach(stop => addMarker(stop.point, String(stop.index + 1), stop.name, "#783BE8", selectedId === stop.accountId, () => onSelect(stop.accountId)));
     if (path.length > 1) {
       path.forEach(point => bounds.extend(point));
       overlays.push(new maps.Polyline({ map: map.current, path, strokeColor: "#FFFFFF", strokeOpacity: 1, strokeWeight: 9 }));
       overlays.push(new maps.Polyline({ map: map.current, path, strokeColor: "#783BE8", strokeOpacity: 1, strokeWeight: 5, icons: [{ icon: { path: maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 2, strokeColor: "#783BE8", fillColor: "#783BE8", fillOpacity: 1 }, repeat: "120px" }] }));
     }
-    if (located.length + Number(Boolean(origin)) > 1 || path.length > 1) map.current.fitBounds(bounds, { top: 45, bottom: 45, left: 45, right: 45 });
+    if (located.length + Number(Boolean(origin)) + Number(Boolean(destination)) > 1 || path.length > 1) map.current.fitBounds(bounds, { top: 45, bottom: 45, left: 45, right: 45 });
     else { map.current.setCenter(center); map.current.setZoom(origin || located.length ? 13 : 4); }
     return () => overlays.forEach(overlay => overlay.setMap(null));
-  }, [ready, failed, stops, origin, encodedPolyline, selectedId, onSelect]);
+  }, [ready, failed, stops, origin, destination, encodedPolyline, selectedId, onSelect]);
   return <section className="relative isolate overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
     <div ref={node} className="h-[360px] w-full md:h-[480px]" aria-label="Route map" />
     {(!apiKey || failed || !ready) && <div className="absolute inset-0 grid place-items-center bg-slate-100 p-5 text-center text-sm text-slate-600">{!apiKey ? "Google Maps browser key is not configured." : failed ? "The map could not load. Your itinerary is still available." : "Loading route map…"}</div>}
