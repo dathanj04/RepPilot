@@ -22,6 +22,7 @@ export type DrivePlan = {
   /** True only when Google returned a traffic-aware duration that differs from the no-traffic duration. */
   trafficApplied: boolean;
   legs: DriveLeg[];
+  encodedPolyline?: string;
 };
 
 type Component = {
@@ -111,6 +112,7 @@ export function parseRoutesResponse(body: unknown): DrivePlan | null {
     staticDuration?: unknown;
     distanceMeters?: unknown;
     legs?: unknown;
+    polyline?: { encodedPolyline?: unknown };
   };
   const durationSeconds = parseDuration(first.duration);
   const distanceMeters = first.distanceMeters;
@@ -131,6 +133,7 @@ export function parseRoutesResponse(body: unknown): DrivePlan | null {
     distanceMeters,
     trafficApplied: staticDuration != null && Math.abs(staticDuration - durationSeconds) >= 1,
     legs,
+    ...(typeof first.polyline?.encodedPolyline === "string" ? { encodedPolyline: first.polyline.encodedPolyline } : {}),
   };
 }
 
