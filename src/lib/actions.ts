@@ -740,8 +740,12 @@ export async function reviewExceptionAction(formData: FormData) {
   redirect("/manager?notice=Exception reviewed.");
 }
 
-export async function saveRouteAction(payload: { accountIds: string[]; reasons: Record<string, string> }) {
+export async function saveRouteAction(payload: { accountIds: string[]; reasons: Record<string, string>; settings?: unknown }) {
   const user = await getCurrentUser();
+  const { parseRouteSettings } = await import("@/lib/maps/route-settings");
+  const settings = parseRouteSettings(payload.settings);
+  if (payload.settings !== undefined && !settings) return { error: "Check route settings and working hours before saving." };
+  if (!payload.accountIds.length || payload.accountIds.length > 12 || new Set(payload.accountIds).size !== payload.accountIds.length) return { error: "Choose between 1 and 12 distinct offices." };
   const accounts = await prisma.account.findMany({
     where: { organizationId: user.organizationId, id: { in: payload.accountIds } },
   });
@@ -752,7 +756,8 @@ export async function saveRouteAction(payload: { accountIds: string[]; reasons: 
       userId: user.id,
       routeDate: new Date(),
       status: "saved",
-      summary: "Saved stop order. Drive time is not stored on the route. Check drive time when you need a Google Routes duration.",
+      summary: "Saved stop order and route settings. Recalculate for current driving estimates.",
+      ...(settings ? { settings: { ...settings, startAddress: settings.startMode === "address" ? settings.startAddress : "", finishAddress: settings.finishMode === "address" ? settings.finishAddress : "", visitMinutes: Object.fromEntries(payload.accountIds.filter(id => settings.visitMinutes[id] !== undefined).map(id => [id, settings.visitMinutes[id]])) } } : {}),
       stops: {
         create: payload.accountIds.map((accountId, index) => ({
           accountId,

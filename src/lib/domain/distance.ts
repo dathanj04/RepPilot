@@ -24,7 +24,7 @@ export function directionsUrl(destination: LatLng): string {
   return `https://www.google.com/maps/dir/?api=1&destination=${destination.lat},${destination.lng}`;
 }
 
-export function multiStopDirectionsUrl(stops: LatLng[]): string | null {
+export function multiStopDirectionsUrl(stops: LatLng[], origin?: LatLng | null): string | null {
   if (stops.length === 0) return null;
   const last = stops[stops.length - 1];
   if (!last) return null;
@@ -34,6 +34,7 @@ export function multiStopDirectionsUrl(stops: LatLng[]): string | null {
     .join("|");
   const url = new URL("https://www.google.com/maps/dir/");
   url.searchParams.set("api", "1");
+  if (origin) url.searchParams.set("origin", `${origin.lat},${origin.lng}`);
   url.searchParams.set("destination", `${last.lat},${last.lng}`);
   if (waypoints) url.searchParams.set("waypoints", waypoints);
   return url.toString();
