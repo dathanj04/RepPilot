@@ -139,7 +139,8 @@ export async function addDiscoveredAccountAction(formData: FormData) {
 
 export async function computeDriveAction(input: { origin: { lat: number; lng: number } | null; accountIds: string[] }) {
   const user = await getCurrentUser();
-  const ids = input.accountIds.filter((id, index) => input.accountIds.indexOf(id) === index).slice(0, 12);
+  const ids = input.accountIds.filter((id, index) => input.accountIds.indexOf(id) === index);
+  if (ids.length > 12) return { configured: Boolean(googleMapsServerKey()), plan: null, warnings: [] as string[], message: "Drive calculations support up to 12 offices. Remove stops before calculating." };
   if (ids.length === 0) return { configured: false, plan: null, warnings: [] as string[], message: "Add at least one office." };
   const [accounts, lunches] = await Promise.all([
     prisma.account.findMany({ where: { organizationId: user.organizationId, id: { in: ids } } }),
@@ -237,6 +238,7 @@ export async function computeDriveAction(input: { origin: { lat: number; lng: nu
       distanceMeters: result.value.distanceMeters,
       trafficApplied: result.value.trafficApplied,
       summary: formatDriveDuration(result.value.durationSeconds),
+      encodedPolyline: result.value.encodedPolyline ?? null,
       legs,
     },
     warnings: appointmentTravelWarnings({ stops: timed, legs: betweenStops, bufferMinutes: TRAVEL_BUFFER_MINUTES }),
