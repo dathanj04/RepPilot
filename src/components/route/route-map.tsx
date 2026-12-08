@@ -50,7 +50,10 @@ export function RouteMap({ apiKey, stops, origin, destination, encodedPolyline, 
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!apiKey) return;
-    if (sdk()?.Map) { setReady(true); return; }
+    if (sdk()?.Map) {
+      const timer = window.setTimeout(() => setReady(true), 0);
+      return () => window.clearTimeout(timer);
+    }
     let script = document.getElementById("google-maps-sdk") as HTMLScriptElement | null;
     const onLoad = () => sdk()?.Map ? setReady(true) : setFailed(true);
     const onError = () => setFailed(true);
