@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 const RouteMap = dynamic(() => import("./route-map").then(mod => mod.RouteMap), { ssr: false, loading: () => <div className="grid h-[360px] place-items-center rounded-2xl bg-slate-100 text-sm">Loading map…</div> });
 import { saveRouteAction, suggestRouteAction } from "@/lib/actions";
 import { multiStopDirectionsUrl } from "@/lib/domain/distance";
-import { computeDriveAction } from "@/lib/maps/actions";
+import { computeDriveAction, resolveRouteAddressAction } from "@/lib/maps/actions";
 import { formatDriveDuration } from "@/lib/maps/provider";
 import { buildRouteSchedule, formatScheduleTime } from "@/lib/maps/route-schedule";
 
@@ -44,6 +44,11 @@ export function RoutePlanner({
   const [workEnd, setWorkEnd] = useState("17:00");
   const [defaultMinutes, setDefaultMinutes] = useState(15);
   const [visitMinutes, setVisitMinutes] = useState<Record<string, number>>({});
+  const [startMode, setStartMode] = useState<"current" | "address" | "first">("current");
+  const [finishMode, setFinishMode] = useState<"last" | "return" | "address">("last");
+  const [startAddress, setStartAddress] = useState("");
+  const [finishAddress, setFinishAddress] = useState("");
+  const [destination, setDestination] = useState<{lat: number; lng: number} | null>(null);
   const [origin, setOrigin] = useState<{lat: number; lng: number} | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<"current" | "saved">("current");
@@ -57,13 +62,17 @@ export function RoutePlanner({
   function clearDrive() {
     setDrive(null);
     setWarnings([]);
+    setOrigin(null);
+    setDestination(null);
   }
 
   function suggest() {
     setMessage("");
     clearDrive();
     start(async () => {
-      const origin = await currentLocation();
+      const point = startMode === "address" ? await resolveRouteAddressAction(startAddress) : null;
+      if (point && !point.point) { setMessage(point.message); return; }
+      const origin = startMode === "current" ? await currentLocation() : point?.point ?? null;
       setOrigin(origin);
       const result = await suggestRouteAction(origin);
       setStops(
@@ -98,10 +107,20 @@ export function RoutePlanner({
     clearDrive();
     setMessage("");
     start(async () => {
-      const origin = await currentLocation();
+      const startLookup = startMode === "address" ? await resolveRouteAddressAction(startAddress) : null;
+      if (startLookup && !startLookup.point) { setMessage(startLookup.message); return; }
+      const origin = startMode === "current" ? await currentLocation() : startLookup?.point ?? null;
+      if (startMode === "current" && !origin) { setMessage("Location unavailable. Choose a custom address or start at the first practice."); return; }
+      const finishLookup = finishMode === "address" ? await resolveRouteAddressAction(finishAddress) : null;
+      if (finishLookup && !finishLookup.point) { setMessage(finishLookup.message); return; }
+      const first = stops[0];
+      const destination = finishMode === "return" ? origin ?? (first?.lat != null && first.lng != null ? {lat: first.lat, lng: first.lng} : null) : finishLookup?.point ?? null;
+      if (finishMode === "return" && !destination) { setMessage("A valid starting point is required for a return trip."); return; }
       setOrigin(origin);
+      setDestination(destination);
       const result = await computeDriveAction({
         origin,
+        destination,
         accountIds: stops.map((stop) => stop.accountId),
         optimize,
       });
@@ -116,11 +135,11 @@ export function RoutePlanner({
   }
 
   const navigation = multiStopDirectionsUrl(
-    stops.flatMap((stop) => (stop.lat != null && stop.lng != null ? [{ lat: stop.lat, lng: stop.lng }] : [])),
+    [...stops.flatMap((stop) => (stop.lat != null && stop.lng != null ? [{ lat: stop.lat, lng: stop.lng }] : [])), ...(destination ? [destination] : [])], origin,
   );
   const locatedCount = stops.filter((stop) => stop.lat != null && stop.lng != null).length;
 
-  const schedule = drive ? buildRouteSchedule({ stops, legs: drive.legs, hasOrigin: Boolean(origin), start: workStart, end: workEnd, defaultMinutes, visitMinutes }) : null;
+  const schedule = drive ? buildRouteSchedule({ stops, legs: drive.legs, hasOrigin: Boolean(origin), hasDestination: Boolean(destination), start: workStart, end: workEnd, defaultMinutes, visitMinutes }) : null;
   return (
     <div className="space-y-4">
       <div role="group" aria-label="Route view" className="inline-flex rounded-xl bg-slate-100 p-1">
@@ -150,6 +169,16 @@ export function RoutePlanner({
         </form>
       </div>
       <details open className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+        <summary className="cursor-pointer font-semibold text-[#10263E]">Start & finish locations</summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-1 text-sm">Start<select disabled={pending} value={startMode} onChange={event => { clearDrive(); setStartMode(event.target.value as typeof startMode); }} className="h-11 rounded-lg border px-2"><option value="current">Current location</option><option value="address">Custom address</option><option value="first">First practice</option></select></label>
+          <label className="grid gap-1 text-sm">Finish<select disabled={pending} value={finishMode} onChange={event => { clearDrive(); setFinishMode(event.target.value as typeof finishMode); }} className="h-11 rounded-lg border px-2"><option value="last">Last practice</option><option value="return">Return to start</option><option value="address">Custom address</option></select></label>
+          {startMode === "address" && <label className="grid gap-1 text-sm">Starting street address<input disabled={pending} value={startAddress} onChange={event => { clearDrive(); setStartAddress(event.target.value); }} maxLength={250} placeholder="Street, city, state, ZIP" className="h-11 rounded-lg border px-2" /></label>}
+          {finishMode === "address" && <label className="grid gap-1 text-sm">Ending street address<input disabled={pending} value={finishAddress} onChange={event => { clearDrive(); setFinishAddress(event.target.value); }} maxLength={250} placeholder="Street, city, state, ZIP" className="h-11 rounded-lg border px-2" /></label>}
+        </div>
+        <p className="mt-2 text-xs text-slate-500">Calculate the route to resolve your endpoints. Address settings are not saved yet.</p>
+      </details>
+      <details open className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
         <summary className="cursor-pointer font-semibold text-[#10263E]">Working hours & visit settings</summary>
         <div className="mt-3 grid gap-3 sm:grid-cols-3">
           <label className="grid gap-1 text-xs text-slate-600">Start working<input type="time" value={workStart} onChange={event => setWorkStart(event.target.value)} className="h-11 rounded-lg border border-slate-200 px-2 text-sm" /></label>
@@ -168,7 +197,7 @@ export function RoutePlanner({
       ))}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-3">
-      {tab === "current" && <RouteMap apiKey={googleMapsKey} stops={stops} origin={origin} encodedPolyline={drive?.encodedPolyline ?? null} selectedId={selectedId} onSelect={setSelectedId} />}
+      {tab === "current" && <RouteMap apiKey={googleMapsKey} stops={stops} origin={origin} destination={destination} encodedPolyline={drive?.encodedPolyline ?? null} selectedId={selectedId} onSelect={setSelectedId} />}
       <div className="grid grid-cols-2 gap-3 rounded-2xl bg-white p-4 ring-1 ring-slate-200 sm:grid-cols-3">
         <div><p className="text-xs text-slate-500">Route stops</p><p className="text-xl font-bold text-[#10263E]">{stops.length}</p></div>
         <div><p className="text-xs text-slate-500">Driving distance</p><p className="text-xl font-bold text-[#10263E]">{drive ? `${(drive.distanceMeters / 1609.344).toFixed(1)} mi` : "—"}</p></div>
@@ -219,19 +248,19 @@ export function RoutePlanner({
       </div>
       {stops.length > 0 ? (
         <div className="grid gap-2 sm:grid-cols-2">
-          <button className="h-12 rounded-xl bg-[#783BE8] text-sm font-semibold text-white disabled:opacity-50" type="button" disabled={pending || stops.length < 3} onClick={() => checkDrive(true)}>
+          <button className="h-12 rounded-xl bg-[#783BE8] text-sm font-semibold text-white disabled:opacity-50" type="button" disabled={pending || startMode === "first" || stops.length < (finishMode === "last" ? 3 : 2)} onClick={() => checkDrive(true)}>
             Optimize Route
           </button>
-          <p className="text-xs text-slate-500 sm:col-span-2">Optimization requires location access and at least three stops; the last stop stays fixed. Routes with upcoming lunch bookings retain their order.</p>
+          <p className="text-xs text-slate-500 sm:col-span-2">Optimization requires a current or custom starting location and at least two offices with a separate finish, or three with the last practice fixed. Upcoming lunch bookings retain their order.</p>
           <button className="h-12 rounded-xl bg-white text-sm font-medium ring-1 ring-slate-200" type="button" disabled={pending} onClick={() => checkDrive()}>
             Calculate Driving Route
           </button>
-          {navigation && locatedCount === stops.length ? (
+          {navigation && drive && locatedCount === stops.length ? (
             <a className="grid h-12 place-items-center rounded-xl bg-[#10263E] text-sm font-medium text-white" href={navigation} target="_blank" rel="noreferrer">
               Open in Google Maps
             </a>
           ) : (
-            <p className="grid h-12 place-items-center rounded-xl bg-slate-100 px-3 text-center text-xs text-[#66758B]">Navigation needs coordinates for every stop.</p>
+            <p className="grid h-12 place-items-center rounded-xl bg-slate-100 px-3 text-center text-xs text-[#66758B]">Calculate the driving route before opening navigation.</p>
           )}
           <button className="h-12 rounded-xl bg-[#19B78A] font-semibold text-[#06281f]" type="button" disabled={pending} onClick={save}>
             Save Route
