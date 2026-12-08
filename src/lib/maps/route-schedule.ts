@@ -11,6 +11,7 @@ export function buildRouteSchedule(input: {
   stops: ScheduleStop[];
   legs: ScheduleLeg[];
   hasOrigin: boolean;
+  hasDestination?: boolean;
   start: string;
   end: string;
   defaultMinutes: number;
@@ -19,7 +20,7 @@ export function buildRouteSchedule(input: {
   const start = clockMinutes(input.start);
   const end = clockMinutes(input.end);
   if (start == null || end == null || end <= start || !input.stops.length) return null;
-  if (input.legs.length !== input.stops.length - (input.hasOrigin ? 0 : 1)) return null;
+  if (input.legs.length !== input.stops.length - (input.hasOrigin ? 0 : 1) + (input.hasDestination ? 1 : 0)) return null;
   if (input.legs.some(leg => !Number.isFinite(leg.durationSeconds) || leg.durationSeconds < 0)) return null;
   let cursor = start;
   const visits = input.stops.map((stop, index) => {
@@ -30,6 +31,7 @@ export function buildRouteSchedule(input: {
     cursor += Number.isFinite(minutes) ? Math.max(1, Math.min(240, Math.round(minutes))) : 15;
     return { accountId: stop.accountId, arrival, departure: cursor };
   });
+  if (input.hasDestination) cursor += Math.ceil(input.legs[input.legs.length - 1]!.durationSeconds / 60);
   return { visits, finish: cursor, overrun: Math.max(0, cursor - end), workingMinutes: end - start };
 }
 
