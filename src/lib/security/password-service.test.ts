@@ -5,7 +5,7 @@ import { credentialVersion } from "../session-options";
 import { applyPasswordReset, issuePasswordReset, resetHash } from "./password-service";
 
 describe.skipIf(!process.env.DATABASE_URL_TEST)("password recovery database", () => {
-  const db = createPrisma(process.env.DATABASE_URL_TEST);
+  const db = createPrisma(process.env.DATABASE_URL_TEST ?? "postgresql://localhost:5432/unused_test");
   let id: string;
   const now = new Date();
   const password = "New test password 123!";
