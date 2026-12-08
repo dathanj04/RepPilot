@@ -24,3 +24,8 @@ export function googleMapsServerKey() {
 export function googleRoutesConfigured() {
   return Boolean(googleMapsServerKey());
 }
+
+export function tomtomMapsKey() {
+  const key = process.env.NEXT_PUBLIC_TOMTOM_API_KEY?.trim() ?? "";
+  return key.length >= 20 && !PLACEHOLDERS.has(key.toLowerCase()) ? key : "";
+}
