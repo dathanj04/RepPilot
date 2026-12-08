@@ -322,6 +322,7 @@ model DailyRoute {
   routeDate      DateTime
   status         String   @default("saved")
   summary        String?
+  settings       Json?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
