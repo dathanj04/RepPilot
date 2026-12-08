@@ -23,6 +23,7 @@ export type DrivePlan = {
   trafficApplied: boolean;
   legs: DriveLeg[];
   encodedPolyline?: string;
+  optimizedOrder?: number[];
 };
 
 type Component = {
@@ -113,6 +114,7 @@ export function parseRoutesResponse(body: unknown): DrivePlan | null {
     distanceMeters?: unknown;
     legs?: unknown;
     polyline?: { encodedPolyline?: unknown };
+    optimizedIntermediateWaypointIndex?: unknown;
   };
   const durationSeconds = parseDuration(first.duration);
   const distanceMeters = first.distanceMeters;
@@ -133,6 +135,7 @@ export function parseRoutesResponse(body: unknown): DrivePlan | null {
     distanceMeters,
     trafficApplied: staticDuration != null && Math.abs(staticDuration - durationSeconds) >= 1,
     legs,
+    ...(Array.isArray(first.optimizedIntermediateWaypointIndex) && first.optimizedIntermediateWaypointIndex.every((index) => Number.isInteger(index)) ? { optimizedOrder: first.optimizedIntermediateWaypointIndex as number[] } : {}),
     ...(typeof first.polyline?.encodedPolyline === "string" ? { encodedPolyline: first.polyline.encodedPolyline } : {}),
   };
 }
