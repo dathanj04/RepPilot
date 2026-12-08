@@ -10,9 +10,24 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: reppilot_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d reppilot_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     env:
       APP_ENV: development
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/reppilot_ci
+      DATABASE_URL_TEST: postgresql://ci:ci@127.0.0.1:5432/reppilot_ci
       DIRECT_URL: postgresql://ci:ci@127.0.0.1:5432/reppilot_ci
       SESSION_PASSWORD: ci-only-placeholder-not-a-production-secret
       APP_URL: http://localhost:43123
@@ -26,6 +41,8 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       - run: npx tsc --noEmit
+      - name: Apply migrations to disposable PostgreSQL
+        run: npx prisma migrate deploy
       - run: npm run test
       - run: npx eslint src/components/route src/lib/maps 'src/app/(app)/route'
       - run: npx next build
