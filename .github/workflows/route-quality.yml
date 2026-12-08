@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feat/route-workspace, fix/territory-map-tools]
+    branches: [feat/route-workspace, fix/territory-map-tools, fix/restore-marketing-production]
 permissions:
   contents: read
 jobs:
