@@ -20,6 +20,7 @@ type Stop = {
 
 type DriveView = {
   summary: string;
+  distanceMeters: number;
   trafficApplied: boolean;
   legs: { from: string; to: string; durationSeconds: number; distanceMeters: number }[];
 };
@@ -33,6 +34,7 @@ export function RoutePlanner({
   offices: Office[];
   savedSummary: string | null;
 }) {
+  const [tab, setTab] = useState<"current" | "saved">("current");
   const [stops, setStops] = useState<Stop[]>([]);
   const [note, setNote] = useState("");
   const [message, setMessage] = useState("");
@@ -116,6 +118,10 @@ export function RoutePlanner({
 
   return (
     <div className="space-y-4">
+      <div role="group" aria-label="Route view" className="inline-flex rounded-xl bg-slate-100 p-1">
+        {(["current", "saved"] as const).map((item) => <button key={item} type="button" aria-pressed={tab === item} onClick={() => setTab(item)} className={`rounded-lg px-5 py-2 text-sm font-semibold ${tab === item ? "bg-[#10263E] text-white" : "text-slate-600"}`}>{item === "current" ? "Current Route" : "Saved Routes"}</button>)}
+      </div>
+      <div hidden={tab !== "current"} className="space-y-4">
       <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
         <button className="h-12 rounded-xl bg-[#10263E] font-medium text-white" type="button" disabled={pending} onClick={suggest}>
           {pending ? "Working…" : "Suggest stops from my records"}
@@ -142,6 +148,11 @@ export function RoutePlanner({
       {warnings.map((warning) => (
         <p key={warning} className="rounded-xl bg-[#FFF6E8] px-3 py-2 text-sm text-[#10263E] ring-1 ring-[#F3B544]">{warning}</p>
       ))}
+      <div className="grid grid-cols-2 gap-3 rounded-2xl bg-white p-4 ring-1 ring-slate-200 sm:grid-cols-3">
+        <div><p className="text-xs text-slate-500">Route stops</p><p className="text-xl font-bold text-[#10263E]">{stops.length}</p></div>
+        <div><p className="text-xs text-slate-500">Driving distance</p><p className="text-xl font-bold text-[#10263E]">{drive ? `${(drive.distanceMeters / 1609.344).toFixed(1)} mi` : "—"}</p></div>
+        <div><p className="text-xs text-slate-500">Driving time</p><p className="text-xl font-bold text-[#10263E]">{drive ? drive.summary.replace(" drive time", "") : "—"}</p></div>
+      </div>
       {drive ? (
         <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
           <h2 className="text-sm font-semibold">Google Routes</h2>
@@ -154,12 +165,12 @@ export function RoutePlanner({
         </section>
       ) : null}
       {stops.length > 0 ? (
-        <ol className="space-y-2">
+        <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200"><h2 className="mb-4 text-lg font-bold text-[#10263E]">Today’s Route</h2><ol className="space-y-3 border-l-2 border-violet-100 pl-4">
           {stops.map((stop, index) => (
             <li key={stop.accountId} className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="font-medium">{index + 1}. {stop.name}</p>
+                  <p className="flex items-center gap-2 font-semibold text-[#10263E]"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#783BE8] text-sm text-white">{index + 1}</span>{stop.name}</p>
                   {stop.straightLineMiles != null ? (
                     <p className="text-xs text-[#66758B]">{stop.straightLineMiles.toFixed(1)} miles straight-line. This is not driving distance.</p>
                   ) : (
@@ -178,12 +189,12 @@ export function RoutePlanner({
               <Link className="mt-2 inline-flex h-9 items-center text-sm font-medium text-[#10263E]" href={`/accounts/${stop.accountId}`}>Open account</Link>
             </li>
           ))}
-        </ol>
-      ) : null}
+        </ol></section>
+      ) : <p className="rounded-2xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">Add offices or suggest stops to build today’s route.</p>}
       {stops.length > 0 ? (
         <div className="grid gap-2 sm:grid-cols-2">
           <button className="h-12 rounded-xl bg-white text-sm font-medium ring-1 ring-slate-200" type="button" disabled={pending} onClick={orderStraightLine}>
-            Order by straight-line
+            Order by straight-line (approximate)
           </button>
           <button className="h-12 rounded-xl bg-white text-sm font-medium ring-1 ring-slate-200" type="button" disabled={pending} onClick={checkDrive}>
             Check drive time
@@ -196,11 +207,13 @@ export function RoutePlanner({
             <p className="grid h-12 place-items-center rounded-xl bg-slate-100 px-3 text-center text-xs text-[#66758B]">Navigation needs coordinates for every stop.</p>
           )}
           <button className="h-12 rounded-xl bg-[#19B78A] font-semibold text-[#06281f]" type="button" disabled={pending} onClick={save}>
-            Save route
+            Save Route
           </button>
+          <button type="button" disabled={pending} className="h-12 rounded-xl bg-white text-sm font-medium ring-1 ring-slate-200" onClick={() => { clearDrive(); setStops([]); setNote(""); setMessage(""); }}>Clear Route</button>
         </div>
       ) : null}
-      {saved.length > 0 ? (
+      </div>
+      {tab === "saved" && (saved.length > 0 ? (
         <section>
           <h2 className="text-sm font-semibold">Last saved route</h2>
           {savedSummary ? <p className="mt-1 text-sm text-[#66758B]">{savedSummary}</p> : null}
@@ -213,7 +226,7 @@ export function RoutePlanner({
             ))}
           </ol>
         </section>
-      ) : null}
+      ) : <p className="rounded-xl bg-white p-4 text-sm text-slate-500">No saved route yet.</p>)}
     </div>
   );
 
