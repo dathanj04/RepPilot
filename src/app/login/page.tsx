@@ -5,24 +5,19 @@ export const metadata = { title: "Sign in" };
 
 export default function LoginPage() {
   return (
-    <main className="grid min-h-dvh lg:grid-cols-2">
-      <section className="flex flex-col justify-between bg-[#10263E] px-6 py-8 text-white lg:px-12">
-        <p className="text-sm font-semibold tracking-[0.18em] text-[#19B78A]">REPPILOT AI</p>
-        <div className="max-w-md py-10">
-          <h1 className="text-4xl font-semibold tracking-tight">Less admin. More territory. More relationships.</h1>
-          <p className="mt-4 text-white/75">
-            The daily operating system for healthcare field representatives. Check in, plan the route, and coordinate educational lunches without a clinic login.
-          </p>
-        </div>
-        <p className="text-xs text-white/50">Reps control relationships. Clinics control convenience. RepPilot handles coordination.</p>
-      </section>
-      <section className="flex items-center justify-center px-6 py-10">
-        <div className="w-full max-w-md">
-          <h2 className="mb-6 text-2xl font-semibold">Sign in</h2>
+    <main className="flex min-h-dvh items-center justify-center bg-[#F5F7FA] px-5 py-8 sm:py-12">
+      <div className="w-full max-w-md">
+        <header className="mb-8 text-center">
+          <p className="text-2xl font-bold tracking-tight text-[#10263E]">RepPilot <span className="text-[#087f5b]">AI</span></p>
+          <p className="mt-2 text-sm text-[#66758B]">Your healthcare field sales workspace</p>
+        </header>
+        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+          <h1 className="text-2xl font-semibold tracking-tight text-[#10263E]">Welcome back</h1>
+          <p className="mb-6 mt-2 text-sm text-[#66758B]">Sign in to manage your territory.</p>
           <LoginForm />
-          <div className="mt-8"><LegalLinks /></div>
-        </div>
-      </section>
+        </section>
+        <footer className="mt-6 flex justify-center text-sm"><LegalLinks /></footer>
+      </div>
     </main>
   );
 }
