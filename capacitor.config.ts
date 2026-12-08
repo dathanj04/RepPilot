@@ -1,6 +1,6 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
-const serverUrl = process.env.CAPACITOR_SERVER_URL?.trim() || "https://reppilot.apps.grok.bot";
+const serverUrl = process.env.CAPACITOR_SERVER_URL?.trim() || "https://reppilot.app";
 
 const config: CapacitorConfig = {
   appId: "com.reppilot.app",
