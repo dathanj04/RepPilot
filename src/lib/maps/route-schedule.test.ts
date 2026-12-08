@@ -34,6 +34,11 @@ describe("route scheduling", () => {
     expect(buildRouteSchedule({ ...base, legs: [] })).toBeNull();
     expect(buildRouteSchedule({ ...base, end: "07:00" })).toBeNull();
   });
+  it("includes the return leg in the final workday estimate", () => {
+    const schedule = buildRouteSchedule({ ...base, hasDestination: true, legs: [...base.legs, { durationSeconds: 1800 }] });
+    expect(schedule?.visits[1]?.departure).toBe(540);
+    expect(schedule?.finish).toBe(570);
+  });
   it("labels next-day times", () => {
     expect(formatScheduleTime(1445)).toBe("12:05 AM (+1 day)");
   });
