@@ -43,6 +43,11 @@ jobs:
       - run: npx tsc --noEmit
       - name: Apply migrations to disposable PostgreSQL
         run: npx prisma migrate deploy
+      - name: Generate ephemeral encryption key for CI only
+        run: |
+          key=$(openssl rand -base64 32)
+          echo "::add-mask::$key"
+          echo "TOKEN_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
       - run: npm run test
       - run: npx eslint src/components/route src/lib/maps 'src/app/(app)/route'
       - run: npx next build
