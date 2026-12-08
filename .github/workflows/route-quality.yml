@@ -1,0 +1,31 @@
+name: Route quality checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feat/route-workspace]
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP_ENV: development
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/reppilot_ci
+      DIRECT_URL: postgresql://ci:ci@127.0.0.1:5432/reppilot_ci
+      SESSION_PASSWORD: ci-only-placeholder-not-a-production-secret
+      APP_URL: http://localhost:43123
+      NEXT_PUBLIC_APP_URL: http://localhost:43123
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx tsc --noEmit
+      - run: npm run test
+      - run: npx eslint src/components/route src/lib/maps 'src/app/(app)/route'
+      - run: npx next build
