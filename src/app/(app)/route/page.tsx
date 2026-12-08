@@ -3,6 +3,7 @@ import { requireAppUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { RoutePlanner } from "@/components/route/route-planner";
 import { googleMapsBrowserKey, googleRoutesConfigured } from "@/lib/maps-config";
+import { parseRouteSettings } from "@/lib/maps/route-settings";
 import { PageFrame } from "@/components/ui/page";
 
 export const instant = false;
@@ -11,10 +12,11 @@ export const metadata = { title: "Route" };
 export default async function RoutePage() {
   await connection();
   const user = await requireAppUser();
-  const [route, offices] = await Promise.all([
-    prisma.dailyRoute.findFirst({
+  const [routes, offices] = await Promise.all([
+    prisma.dailyRoute.findMany({
       where: { organizationId: user.organizationId, userId: user.id },
       orderBy: { createdAt: "desc" },
+      take: 30,
       include: { stops: { include: { account: true }, orderBy: { position: "asc" } } },
     }),
     prisma.account.findMany({
@@ -36,12 +38,7 @@ export default async function RoutePage() {
       <RoutePlanner
         googleMapsKey={googleMapsBrowserKey()}
         offices={offices.map((office) => ({ id: office.id, name: office.name, lat: office.latitude, lng: office.longitude, address: [office.street, office.city, office.state, office.zip].filter(Boolean).join(", ") }))}
-        savedSummary={route?.summary ?? null}
-        saved={(route?.stops ?? []).map((stop) => ({
-          id: stop.id,
-          name: stop.account.name,
-          reason: stop.reason,
-        }))}
+        savedRoutes={routes.map(route => ({ id: route.id, createdAt: route.createdAt.toISOString(), summary: route.summary, settings: parseRouteSettings(route.settings), stops: route.stops.map(stop => ({ accountId: stop.accountId, name: stop.account.name, reason: stop.reason })) }))
       />
     </PageFrame>
   );
