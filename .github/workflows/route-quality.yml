@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feat/route-workspace, fix/territory-map-tools, fix/restore-marketing-production]
+    branches: [feat/route-workspace, fix/territory-map-tools, fix/restore-marketing-production, fix/restore-exact-marketing]
 permissions:
   contents: read
 jobs:
@@ -50,4 +50,5 @@ jobs:
           echo "TOKEN_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
       - run: npm run test
       - run: npx eslint src/components/route src/components/map src/lib/maps 'src/app/(app)/route' 'src/app/(app)/map'
+      - run: npx eslint src/components/marketing src/app/roi src/lib/domain/roi.ts src/lib/domain/roi.test.ts
       - run: npx next build
