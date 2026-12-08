@@ -7,7 +7,7 @@ const RouteMap = dynamic(() => import("./route-map").then(mod => mod.RouteMap), 
 import { saveRouteAction, suggestRouteAction } from "@/lib/actions";
 import { multiStopDirectionsUrl } from "@/lib/domain/distance";
 import { computeDriveAction } from "@/lib/maps/actions";
-import { formatDriveDuration, orderByStraightLine } from "@/lib/maps/provider";
+import { formatDriveDuration } from "@/lib/maps/provider";
 
 type Office = { id: string; name: string; address: string; lat: number | null; lng: number | null };
 
@@ -89,7 +89,8 @@ export function RoutePlanner({
     });
   }
 
-  function checkDrive() {
+  function checkDrive(optimize = false) {
+    clearDrive();
     setMessage("");
     start(async () => {
       const origin = await currentLocation();
@@ -97,26 +98,15 @@ export function RoutePlanner({
       const result = await computeDriveAction({
         origin,
         accountIds: stops.map((stop) => stop.accountId),
+        optimize,
       });
+      if (optimize && result.plan) {
+        const order = result.plan.orderedAccountIds;
+        setStops(current => order.flatMap(id => current.filter(stop => stop.accountId === id)));
+      }
       setWarnings(result.warnings);
       setMessage(result.message);
       setDrive(result.plan);
-    });
-  }
-
-  function orderStraightLine() {
-    clearDrive();
-    start(async () => {
-      const origin = await currentLocation();
-      const order = orderByStraightLine(
-        origin,
-        stops.map((stop) => ({
-          id: stop.accountId,
-          location: stop.lat != null && stop.lng != null ? { lat: stop.lat, lng: stop.lng } : null,
-        })),
-      );
-      setStops((current) => order.map((id) => current.find((stop) => stop.accountId === id)!).filter(Boolean));
-      setMessage("Order follows straight-line distance from your location. This is not a traffic-aware route.");
     });
   }
 
@@ -209,10 +199,11 @@ export function RoutePlanner({
       </div>
       {stops.length > 0 ? (
         <div className="grid gap-2 sm:grid-cols-2">
-          <button className="h-12 rounded-xl bg-white text-sm font-medium ring-1 ring-slate-200" type="button" disabled={pending} onClick={orderStraightLine}>
-            Order by straight-line (approximate)
+          <button className="h-12 rounded-xl bg-[#783BE8] text-sm font-semibold text-white disabled:opacity-50" type="button" disabled={pending || stops.length < 3} onClick={() => checkDrive(true)}>
+            Optimize Route
           </button>
-          <button className="h-12 rounded-xl bg-white text-sm font-medium ring-1 ring-slate-200" type="button" disabled={pending} onClick={checkDrive}>
+          <p className="text-xs text-slate-500 sm:col-span-2">Optimization requires location access and at least three stops; the last stop stays fixed. Routes with upcoming lunch bookings retain their order.</p>
+          <button className="h-12 rounded-xl bg-white text-sm font-medium ring-1 ring-slate-200" type="button" disabled={pending} onClick={() => checkDrive()}>
             Calculate Driving Route
           </button>
           {navigation && locatedCount === stops.length ? (
