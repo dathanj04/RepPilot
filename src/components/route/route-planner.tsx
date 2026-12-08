@@ -8,6 +8,7 @@ import { saveRouteAction, suggestRouteAction } from "@/lib/actions";
 import { multiStopDirectionsUrl } from "@/lib/domain/distance";
 import { computeDriveAction } from "@/lib/maps/actions";
 import { formatDriveDuration } from "@/lib/maps/provider";
+import { buildRouteSchedule, formatScheduleTime } from "@/lib/maps/route-schedule";
 
 type Office = { id: string; name: string; address: string; lat: number | null; lng: number | null };
 
@@ -39,6 +40,10 @@ export function RoutePlanner({
   savedSummary: string | null;
   googleMapsKey: string;
 }) {
+  const [workStart, setWorkStart] = useState("08:00");
+  const [workEnd, setWorkEnd] = useState("17:00");
+  const [defaultMinutes, setDefaultMinutes] = useState(15);
+  const [visitMinutes, setVisitMinutes] = useState<Record<string, number>>({});
   const [origin, setOrigin] = useState<{lat: number; lng: number} | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<"current" | "saved">("current");
@@ -115,6 +120,7 @@ export function RoutePlanner({
   );
   const locatedCount = stops.filter((stop) => stop.lat != null && stop.lng != null).length;
 
+  const schedule = drive ? buildRouteSchedule({ stops, legs: drive.legs, hasOrigin: Boolean(origin), start: workStart, end: workEnd, defaultMinutes, visitMinutes }) : null;
   return (
     <div className="space-y-4">
       <div role="group" aria-label="Route view" className="inline-flex rounded-xl bg-slate-100 p-1">
@@ -143,6 +149,18 @@ export function RoutePlanner({
           <button className="h-12 rounded-xl bg-white px-4 text-sm font-medium ring-1 ring-slate-200" type="submit">Add</button>
         </form>
       </div>
+      <details open className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+        <summary className="cursor-pointer font-semibold text-[#10263E]">Working hours & visit settings</summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <label className="grid gap-1 text-xs text-slate-600">Start working<input type="time" value={workStart} onChange={event => setWorkStart(event.target.value)} className="h-11 rounded-lg border border-slate-200 px-2 text-sm" /></label>
+          <label className="grid gap-1 text-xs text-slate-600">Finish working<input type="time" value={workEnd} onChange={event => setWorkEnd(event.target.value)} className="h-11 rounded-lg border border-slate-200 px-2 text-sm" /></label>
+          <label className="grid gap-1 text-xs text-slate-600">Default visit duration<select value={defaultMinutes} onChange={event => setDefaultMinutes(Number(event.target.value))} className="h-11 rounded-lg border border-slate-200 px-2 text-sm">{[5,10,15,20,30,45,60,90,120].map(minutes => <option key={minutes} value={minutes}>{minutes} min</option>)}</select></label>
+        </div>
+        <p className="mt-2 text-xs text-slate-500">Planning estimates use the latest calculated driving legs and selected workday start, not confirmed appointment times. Settings are not saved with the route yet.</p>
+        {workEnd <= workStart && <p role="alert" className="mt-2 text-sm text-amber-800">Finish time must be after start time on the same day.</p>}
+        {schedule && <p className="mt-2 text-sm font-semibold text-[#10263E]">Estimated finish: {formatScheduleTime(schedule.finish)}{!origin ? " (starting at first practice)" : ""}</p>}
+        {schedule && schedule.overrun > 0 && <p role="alert" className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">Route exceeds working hours by {schedule.overrun} minutes.</p>}
+      </details>
       {note ? <p className="text-sm text-[#66758B]">{note}</p> : null}
       {message ? <p className="rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-slate-200">{message}</p> : null}
       {warnings.map((warning) => (
@@ -176,6 +194,8 @@ export function RoutePlanner({
                 <div>
                   <button type="button" onClick={() => setSelectedId(stop.accountId)} className="flex items-center gap-2 text-left font-semibold text-[#10263E]"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#783BE8] text-sm text-white">{index + 1}</span>{stop.name}</button>
                   <p className="mt-1 text-xs text-slate-600">{offices.find(office => office.id === stop.accountId)?.address}</p>
+                  {schedule && schedule.visits[index] && <p className="mt-2 text-xs font-semibold text-violet-700">Est. {formatScheduleTime(schedule.visits[index]!.arrival)} – {formatScheduleTime(schedule.visits[index]!.departure)}</p>}
+                  <label className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">Visit duration<select value={visitMinutes[stop.accountId] ?? 0} onChange={event => { const minutes = Number(event.target.value); setVisitMinutes(current => { const next = {...current}; if (minutes) next[stop.accountId] = minutes; else delete next[stop.accountId]; return next; }); }} className="rounded-lg border border-slate-200 px-2 py-1"><option value={0}>Default ({defaultMinutes} min)</option>{[5,10,15,20,30,45,60,90,120].map(minutes => <option key={minutes} value={minutes}>{minutes} min</option>)}</select></label>
                   {stop.straightLineMiles != null ? (
                     <p className="text-xs text-[#66758B]">{stop.straightLineMiles.toFixed(1)} miles straight-line. This is not driving distance.</p>
                   ) : (
