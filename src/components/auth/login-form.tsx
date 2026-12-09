@@ -29,7 +29,7 @@ export function LoginForm() {
         <Input id="email" name="email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className="h-12" required />
       </div>
       <div className="space-y-2">
-        <Label htmlFor="password">Password</Label>
+        <div className="flex items-center justify-between gap-2"><Label htmlFor="password">Password</Label><Link href="/password-reset" className="text-sm font-medium text-[#087f5b] underline underline-offset-4">Forgot password?</Link></div>
         <Input id="password" name="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="h-12" required />
       </div>
       {state?.error ? <p className="text-sm text-[#D94B4B]">{state.error}</p> : null}
