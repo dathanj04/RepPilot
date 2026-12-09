@@ -18,6 +18,7 @@ export const metadata: Metadata = {
   title: { default: "RepPilot AI", template: "%s · RepPilot AI" },
   description: "The daily operating system for healthcare field representatives.",
   applicationName: "RepPilot AI",
+  icons: { icon: [{ url: "/brand/reppilot-favicon-32.png?v=2", type: "image/png", sizes: "32x32" }], apple: [{ url: "/brand/reppilot-icon-192.png", sizes: "192x192", type: "image/png" }] },
   appleWebApp: { capable: true, title: "RepPilot", statusBarStyle: "default" },
 };
 

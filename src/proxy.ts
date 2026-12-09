@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getIronSession, nextProxyCookies } from "iron-session";
 import { sessionOptions, type SessionData } from "@/lib/session-options";
 
-const PUBLIC_PATH = [/^\/password-reset(?:\/confirm)?$/, /^\/(roi|welcome|terms|delete-data)$/, /^\/brand\/reppilot-(?:mark-v1|icon-(?:192|512)|favicon-32)\.png$/, /^\/$/, /^\/(privacy|support|delete-account)$/, /^\/login$/, /^\/signup$/, /^\/api\/signup$/, /^\/i\//, /^\/l\//, /^\/o\//, /^\/m\//, /^\/api\/cron/, /^\/api\/health$/];
+const PUBLIC_PATH = [/^\/(?:icon|apple-icon)\.png$/, /^\/password-reset(?:\/confirm)?$/, /^\/(roi|welcome|terms|delete-data)$/, /^\/brand\/reppilot-(?:mark-v1|icon-(?:192|512)|favicon-32)\.png$/, /^\/$/, /^\/(privacy|support|delete-account)$/, /^\/login$/, /^\/signup$/, /^\/api\/signup$/, /^\/i\//, /^\/l\//, /^\/o\//, /^\/m\//, /^\/api\/cron/, /^\/api\/health$/];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
