@@ -22,6 +22,7 @@ model User {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
+  passwordResetTokens PasswordResetToken[]
   memberships          OrganizationMembership[]
   territoryAssignments TerritoryAssignment[]
   accountAssignments   AccountAssignment[]
@@ -1046,4 +1047,14 @@ model AccountDeletionRequest {
   completedAt DateTime?
 
   @@index([status, requestedAt])
+}
+
+model PasswordResetToken {
+  id String @id @default(cuid())
+  userId String
+  tokenHash String @unique
+  expiresAt DateTime
+  usedAt DateTime?
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
 }
