@@ -13,6 +13,6 @@ export async function customerDirectory() {
   const byAccount = new Map(latest.map(l => [l.actorId + ":" + l.organizationId, l._max.createdAt]));
   return memberships.map(m => {
     const subscription = m.organization.subscription;
-    return { id: m.id, organizationId: m.organizationId, name: m.user.name, username: m.user.email, organization: m.organization.name, role: m.role.key, signedUp: m.user.createdAt, lastLogin: byAccount.get(m.userId + ":" + m.organizationId) ?? null, tier: subscription?.plan ?? "Unknown", recordedStatus: subscription?.status ?? "None", billing: classifySubscription(subscription), listedPrice: subscription?.priceMonthlyCents ?? null };
+    return { id: m.id, organizationId: m.organizationId, name: m.user.name, username: m.user.email, organization: m.organization.name, role: m.role.key, signedUp: m.user.createdAt, lastLogin: byAccount.get(m.userId + ":" + m.organizationId) ?? null, tier: subscription?.plan ?? "Unknown", recordedStatus: subscription?.status ?? "None", billing: classifySubscription(subscription, new Date()), listedPrice: subscription?.priceMonthlyCents ?? null };
   });
 }
