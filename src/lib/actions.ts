@@ -18,6 +18,7 @@ import { deliverEmail } from "./email/send";
 import { renderInvitationEmail } from "./email/templates";
 import { consumeSharedRateLimit } from "./domain/rate-limit-store";
 import { credentialVersion } from "./session-options";
+import { LOGIN_EVENT, selectLoginMembership } from "./domain/platform-analytics";
 import { recommendStops } from "./domain/routing";
 import { isProfileTimezone } from "./domain/accounts";
 import { findDuplicateAccount } from "./services/accounts";
@@ -64,7 +65,7 @@ export async function loginAction(formData: FormData) {
   if (!user || !(await compare(password, user.passwordHash))) {
     return { error: "Email or password is incorrect." };
   }
-  const membership = user.memberships[0];
+  const membership = selectLoginMembership(user.memberships);
   if (!membership) return { error: "This account is not in an organization." };
   const session = await getSession();
   const version = credentialVersion(user.passwordHash);
@@ -74,6 +75,14 @@ export async function loginAction(formData: FormData) {
   session.credentialVersion = version;
   await session.save();
   await clearPreviewSession();
+  try {
+    await prisma.auditLog.create({ data: {
+      organizationId: membership.organizationId, actorId: user.id,
+      action: LOGIN_EVENT, entityType: "User", entityId: user.id,
+    } });
+  } catch {
+    console.error("Unable to record successful login event");
+  }
   redirect(membership.role.key === "PLATFORM_ADMIN" ? "/platform" : "/today");
 }
 

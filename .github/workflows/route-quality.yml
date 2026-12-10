@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feat/route-workspace, fix/territory-map-tools, fix/restore-marketing-production, fix/restore-exact-marketing, fix/password-recovery-production]
+    branches: [feat/route-workspace, fix/territory-map-tools, fix/restore-marketing-production, fix/restore-exact-marketing, fix/password-recovery-production, feat/platform-owner-analytics]
 permissions:
   contents: read
 jobs:
@@ -52,4 +52,5 @@ jobs:
       - run: npx eslint src/components/route src/components/map src/lib/maps 'src/app/(app)/route' 'src/app/(app)/map'
       - run: npx eslint src/components/marketing src/app/roi src/lib/domain/roi.ts src/lib/domain/roi.test.ts
       - run: npx eslint src/lib/security/password-actions.ts src/lib/security/password-service.ts src/components/security/password-forms.tsx src/app/password-reset src/components/auth/login-form.tsx
+      - run: npx eslint src/app/platform/page.tsx src/lib/domain/platform-analytics.ts src/lib/domain/platform-analytics.test.ts
       - run: npx next build
