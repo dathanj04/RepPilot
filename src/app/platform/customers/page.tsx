@@ -3,6 +3,8 @@ import { connection } from "next/server";
 import { requirePlatformAdmin } from "@/lib/auth";
 import { customerDirectory } from "@/lib/platform/customer-directory";
 
+export const instant = false;
+
 export default async function CustomersPage() {
   await connection();
   await requirePlatformAdmin();
