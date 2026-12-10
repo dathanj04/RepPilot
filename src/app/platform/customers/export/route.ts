@@ -1,8 +1,9 @@
+import { connection } from "next/server";
 import { requirePlatformAdmin } from "@/lib/auth";
 import { customerDirectory } from "@/lib/platform/customer-directory";
 import { csvCell } from "@/lib/platform/customer-status";
-export const dynamic = "force-dynamic";
 export async function GET() {
+  await connection();
   await requirePlatformAdmin();
   const rows=await customerDirectory();
   const headers=["Customer name","Username","Organization","Role","Tier","Recorded subscription status","Billing category","Listed monthly price USD","Signup UTC","Last recorded login UTC"];
