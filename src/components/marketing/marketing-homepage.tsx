@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { GoogleTagManager } from "@/components/marketing/google-tag-manager";
 import {
   ArrowRight, BarChart3, Bell, CalendarDays, Check, CheckCircle2, ChevronDown,
   Clock3, ClipboardList, Compass, Layers3, Mail, MapPin, Menu, Navigation,
@@ -55,7 +56,7 @@ function MockRoute() {
 }
 
 export function MarketingHomepage() {
-  return <main className="min-h-screen bg-[#050d27] text-white">
+  return <main className="min-h-screen bg-[#050d27] text-white"><GoogleTagManager />
     <div className="bg-gradient-to-r from-[#164be0] to-[#0e71ff] px-4 py-2 text-center text-xs font-medium text-white sm:text-sm">Your territory. Your schedule. One smarter workday. <Link href="/signup" className="ml-2 underline underline-offset-4">Start a 14-day free trial <ArrowRight className="inline" size={13}/></Link></div>
     <div className="relative overflow-hidden bg-[radial-gradient(ellipse_at_75%_20%,#132960_0%,#07112e_42%,#040a20_85%)]">
       <header className="mx-auto flex max-w-7xl items-center justify-between border-b border-white/15 px-5 py-5 sm:px-9">
