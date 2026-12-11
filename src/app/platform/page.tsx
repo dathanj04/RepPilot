@@ -2,6 +2,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { requirePlatformAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { customerUser } from "@/lib/platform/customer-scope";
 import { customerDirectory } from "@/lib/platform/customer-directory";
 import { LOGIN_EVENT, loginWindows } from "@/lib/domain/platform-analytics";
 import { logoutAction } from "@/lib/actions";
@@ -21,8 +22,6 @@ export default async function PlatformPage() {
   });
 
   const windows = loginWindows(new Date());
-  const customerMembership = { organization: { isDemo: false }, role: { key: { not: "PLATFORM_ADMIN" } } };
-  const customerUser = { memberships: { some: customerMembership, none: { role: { key: "PLATFORM_ADMIN" } } } };
   const loginWhere = { action: LOGIN_EVENT, organization: { isDemo: false }, actor: { is: customerUser } };
   const [registered, logins, today, week, month, recentUsers, recentLogins] = await Promise.all([
     prisma.user.count({ where: customerUser }),
@@ -33,9 +32,10 @@ export default async function PlatformPage() {
     prisma.user.findMany({ where: customerUser, orderBy: { createdAt: "desc" }, take: 10, select: { id: true, name: true, email: true, createdAt: true } }),
     prisma.auditLog.findMany({ where: loginWhere, orderBy: { createdAt: "desc" }, take: 10, select: { id: true, createdAt: true, actor: { select: { name: true, email: true } } } }),
   ]);
-  const customerOrgs = organizations.filter(o => !o.isDemo && o.memberships.some(m => m.role.key !== "PLATFORM_ADMIN"));
   const directory = await customerDirectory();
   const billingOrgs = [...new Map(directory.map(row => [row.organizationId, row])).values()];
+  const customerOrgIds = new Set(billingOrgs.map(r => r.organizationId));
+  const customerOrgs = organizations.filter(o => customerOrgIds.has(o.id));
   const metrics = [
     ["Registered customer users", registered],
     ["Customer organizations", customerOrgs.length],
@@ -61,7 +61,7 @@ export default async function PlatformPage() {
       </p>
       <section className="mt-6">
         <h2 className="text-xl font-semibold">Customer growth and sign-ins</h2>
-        <p className="mt-1 text-sm text-slate-600">Excludes demo organizations and platform administrator accounts. Sign-in metrics start when tracking is deployed; earlier sign-ins are not reconstructed. These counts do not measure anonymous website visits or ongoing session activity.</p>
+        <p className="mt-1 text-sm text-slate-600">Excludes demo organizations, platform administrators and known automated QA mailbox accounts. Sign-in metrics start when tracking is deployed; earlier sign-ins are not reconstructed. These counts do not measure anonymous website visits or ongoing session activity.</p>
         <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
           {metrics.map(([label, value]) => <div key={label} className="rounded-2xl bg-white p-4 ring-1 ring-slate-200"><p className="text-sm text-slate-600">{label}</p><p className="mt-2 text-3xl font-semibold tabular-nums">{value}</p></div>)}
         </div>
@@ -77,11 +77,11 @@ export default async function PlatformPage() {
       </div>
       <IntegrationStatus />
       <ul className="mt-4 space-y-2">
-        {organizations.map((organization) => (
+        {customerOrgs.map((organization) => (
           <li key={organization.id} className="rounded-2xl bg-white p-4 text-sm ring-1 ring-slate-200">
             <p className="font-medium">{organization.name}</p>
             <p className="text-[#66758B]">
-              {organization.memberships.length} people ·               {organization.subscription?.plan ?? "no plan"} · {organization.subscription?.status ?? "none"}
+              {directory.filter(r => r.organizationId === organization.id).length} customer users ·               {organization.subscription?.plan ?? "no plan"} · {organization.subscription?.status ?? "none"}
               {organization.subscription?.priceMonthlyCents != null ? ` · ${formatCents(organization.subscription.priceMonthlyCents)} listed / month` : ""}
             </p>
             <p className="text-xs">{organization.isDemo ? "Demonstration data" : "Customer organization"} · billing is not connected</p>
