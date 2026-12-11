@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "@/generated/prisma/client";
 
 // Exact email domain observed on automated QA accounts; do not exclude
 // ordinary customers based on names, generic email providers or plan status.
