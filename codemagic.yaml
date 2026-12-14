@@ -3,6 +3,8 @@ workflows:
     name: RepPilot CarPlay - signed iOS archive
     instance_type: mac_mini_m2
     max_build_duration: 60
+    integrations:
+      app_store_connect: RepPilot Apple
     environment:
       node: 22
       xcode: latest
@@ -51,3 +53,11 @@ workflows:
     artifacts:
       - "**/*.ipa"
       - /tmp/xcodebuild_logs/*.log
+
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        beta_groups:
+          - RepPilot Internal
+        submit_to_app_store: false
