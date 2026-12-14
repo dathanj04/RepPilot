@@ -257,8 +257,8 @@ export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey,
   async function finishLasso(polygon: MapPoint[]) {
     setLasso(false);
     const selected = filtered.filter(a => a.lat != null && a.lng != null && insideLasso({ lat: a.lat, lng: a.lng }, polygon));
-    if (selected.length < 2 || selected.length > 12) {
-      setRouteNote(`Selected ${selected.length} saved accounts. Draw around 2–12 account dots. Save office search results to Accounts first.`);
+    if (selected.length < 1 || selected.length > 12) {
+      setRouteNote(`Selected ${selected.length} saved accounts. Draw around 1–12 account dots. Save office search results to Accounts first.`);
       return;
     }
     router.push(`/route?add=${encodeURIComponent(selected.map(a => a.id).join(","))}`);
