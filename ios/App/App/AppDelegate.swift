@@ -83,7 +83,9 @@ class RepPilotCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
     private var task: Task<Void, Never>?
     private struct RouteResponse: Decodable {
         struct Stop: Decodable { let name: String; let address: String }
+        struct Lunch: Decodable { let name: String; let time: String }
         let stops: [Stop]
+        let lunches: [Lunch]?
     }
 
     func templateApplicationScene(_ scene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController) {
@@ -99,11 +101,11 @@ class RepPilotCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
     }
 
     private func showMessage(_ message: String) {
-        render([CPListItem(text: message, detailText: nil)])
+        render([CPListSection(items: [CPListItem(text: message, detailText: nil)])])
     }
 
-    private func render(_ items: [CPListItem]) {
-        let template = CPListTemplate(title: "Today's route", sections: [CPListSection(items: items)])
+    private func render(_ sections: [CPListSection], title: String = "Today’s Route") {
+        let template = CPListTemplate(title: title, sections: Array(sections.prefix(CPListTemplate.maximumSectionCount)))
         template.trailingNavigationBarButtons = [CPBarButton(title: "Refresh") { [weak self] _ in self?.refresh() }]
         controller?.setRootTemplate(template, animated: false, completion: nil)
     }
@@ -137,14 +139,31 @@ class RepPilotCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
                 let (data, response) = try await session.data(for: request)
                 guard !Task.isCancelled else { return }
                 guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                    self.showMessage("Route unavailable. Check RepPilot when parked.")
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    self.showMessage(status == 401 || status == 307 || status == 302 ? "Sign in on iPhone when parked" : status == 403 ? "Use your field sales account" : "Route service unavailable. Try Refresh.")
                     return
                 }
                 let route = try JSONDecoder().decode(RouteResponse.self, from: data)
-                if route.stops.isEmpty { self.showMessage("No saved stops today"); return }
-                self.render(route.stops.prefix(CPListTemplate.maximumItemCount).enumerated().map { index, stop in
-                    CPListItem(text: "\(index + 1). \(stop.name)", detailText: stop.address)
-                })
+                let lunches = route.lunches ?? []
+                let limit = CPListTemplate.maximumItemCount
+                var sections: [CPListSection] = []
+                if let next = route.stops.first {
+                    let item = CPListItem(text: next.name, detailText: next.address, image: UIImage(systemName: "location.fill"))
+                    sections.append(CPListSection(items: [item], header: "Next stop", sectionIndexTitle: nil))
+                } else {
+                    sections.append(CPListSection(items: [CPListItem(text: "No saved stops today", detailText: "Plan your route on iPhone when parked")]))
+                }
+                let remaining = route.stops.dropFirst().prefix(max(0, limit - 1 - min(lunches.count, 1)))
+                if !remaining.isEmpty {
+                    let items = remaining.enumerated().map { index, stop in
+                        CPListItem(text: "\(index + 2). \(stop.name)", detailText: stop.address, image: UIImage(systemName: "mappin.circle"))
+                    }
+                    sections.append(CPListSection(items: items, header: "Upcoming stops", sectionIndexTitle: nil))
+                }
+                if let lunch = lunches.first, limit > 1 {
+                    sections.append(CPListSection(items: [CPListItem(text: lunch.name, detailText: lunch.time, image: UIImage(systemName: "fork.knife"))], header: "Lunch & Learn", sectionIndexTitle: nil))
+                }
+                self.render(sections, title: "Today’s Route · \(route.stops.count) stops")
             } catch {
                 guard !Task.isCancelled else { return }
                 self.showMessage("Unable to load route. Try again.")
