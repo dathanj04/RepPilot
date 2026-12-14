@@ -22,6 +22,7 @@ workflows:
         script: |
           set -eu
           npm ci
+          sips -z 1024 1024 public/brand/reppilot-icon-512.png --out ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
           npx cap sync ios
       - name: Set release version and unique UTC build number
         script: |
