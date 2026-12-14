@@ -18,5 +18,11 @@ export async function GET() {
     orderBy: { createdAt: "desc" },
     select: { stops: { orderBy: { position: "asc" }, where: { account: { organizationId: user.organizationId, status: "ACTIVE" } }, take: 12, select: { account: { select: { name: true, street: true, city: true, state: true } } } } },
   });
-  return Response.json({ stops: (route?.stops ?? []).map(({account:a}) => ({ name:a.name, address:[a.street,a.city,a.state].filter(Boolean).join(", ") })) }, { headers });
+  const lunches = await prisma.lunchBooking.findMany({
+    where: { organizationId: user.organizationId, representativeId: user.id, slotStartsAt: { gte: start, lt: end }, slotEndsAt: { gt: new Date() }, status: "CONFIRMED", account: { organizationId: user.organizationId, isDemo: false } },
+    orderBy: { slotStartsAt: "asc" },
+    take: 1,
+    select: { slotStartsAt: true, account: { select: { name: true } } },
+  });
+  return Response.json({ lunches: lunches.map(l => ({ name: l.account.name, time: formatInTimeZone(l.slotStartsAt, user.timezone, "h:mm a") })), stops: (route?.stops ?? []).map(({account:a}) => ({ name:a.name, address:[a.street,a.city,a.state].filter(Boolean).join(", ") })) }, { headers });
 }
