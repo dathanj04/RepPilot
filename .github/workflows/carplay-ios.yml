@@ -1,0 +1,22 @@
+name: CarPlay iOS compile
+on:
+  pull_request:
+    branches: [main]
+    paths: ['ios/**', 'capacitor.config.ts', 'src/app/api/mobile/carplay/**', '.github/workflows/carplay-ios.yml']
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      CAPACITOR_IOS_BUILD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx cap sync ios
+      - run: xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build

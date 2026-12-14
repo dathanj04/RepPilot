@@ -1,5 +1,7 @@
 import UIKit
 import Capacitor
+import CarPlay
+import WebKit
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -46,4 +48,133 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return ApplicationDelegateProxy.shared.application(application, continue: userActivity, restorationHandler: restorationHandler)
     }
 
+}
+
+class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        if window == nil {
+            let w = UIWindow(windowScene: windowScene)
+            w.rootViewController = UIStoryboard(name: "Main", bundle: nil).instantiateInitialViewController()
+            window = w
+        }
+        window?.makeKeyAndVisible()
+        for context in connectionOptions.urlContexts {
+            _ = ApplicationDelegateProxy.shared.application(UIApplication.shared, open: context.url, options: [:])
+        }
+        for activity in connectionOptions.userActivities {
+            _ = ApplicationDelegateProxy.shared.application(UIApplication.shared, continue: activity, restorationHandler: { _ in })
+        }
+    }
+    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+        for context in contexts {
+            _ = ApplicationDelegateProxy.shared.application(UIApplication.shared, open: context.url, options: [:])
+        }
+    }
+    func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        _ = ApplicationDelegateProxy.shared.application(UIApplication.shared, continue: userActivity, restorationHandler: { _ in })
+    }
+}
+
+@available(iOS 16.0, *)
+class RepPilotCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
+    private var controller: CPInterfaceController?
+    private var task: Task<Void, Never>?
+    private struct RouteResponse: Decodable {
+        struct Stop: Decodable { let name: String; let address: String }
+        struct Lunch: Decodable { let name: String; let time: String }
+        let stops: [Stop]
+        let lunches: [Lunch]?
+    }
+
+    func templateApplicationScene(_ scene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController) {
+        controller = interfaceController
+        showMessage("Loading today's route")
+        refresh()
+    }
+
+    func templateApplicationScene(_ scene: CPTemplateApplicationScene, didDisconnectInterfaceController interfaceController: CPInterfaceController) {
+        task?.cancel()
+        task = nil
+        controller = nil
+    }
+
+    private func showMessage(_ message: String) {
+        render([CPListSection(items: [CPListItem(text: message, detailText: nil)])])
+    }
+
+    private func render(_ sections: [CPListSection], title: String = "Today’s Route") {
+        let template = CPListTemplate(title: title, sections: Array(sections.prefix(CPListTemplate.maximumSectionCount)))
+        template.trailingNavigationBarButtons = [CPBarButton(title: "Refresh") { [weak self] _ in self?.refresh() }]
+        controller?.setRootTemplate(template, animated: false, completion: nil)
+    }
+
+    private func refresh() {
+        task?.cancel()
+        task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let url = URL(string: "https://reppilot.app/api/mobile/carplay")!
+            let cookies: [HTTPCookie] = await withCheckedContinuation { continuation in
+                WKWebsiteDataStore.default().httpCookieStore.getAllCookies { continuation.resume(returning: $0) }
+            }
+            let matching = cookies.filter {
+                ($0.domain == url.host || $0.domain == ".reppilot.app") &&
+                url.path.hasPrefix($0.path) && ($0.expiresDate.map { $0 > Date() } ?? true)
+            }
+            guard !Task.isCancelled else { return }
+            guard !matching.isEmpty else {
+                self.showMessage("Sign in on your iPhone when parked")
+                return
+            }
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.httpShouldSetCookies = false
+            configuration.urlCache = nil
+            let session = URLSession(configuration: configuration, delegate: SameOriginRedirectBlocker(), delegateQueue: nil)
+            defer { session.finishTasksAndInvalidate() }
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            for (key, value) in HTTPCookie.requestHeaderFields(with: matching) { request.setValue(value, forHTTPHeaderField: key) }
+            do {
+                let (data, response) = try await session.data(for: request)
+                guard !Task.isCancelled else { return }
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    self.showMessage(status == 401 || status == 307 || status == 302 ? "Sign in on iPhone when parked" : status == 403 ? "Use your field sales account" : "Route service unavailable. Try Refresh.")
+                    return
+                }
+                let route = try JSONDecoder().decode(RouteResponse.self, from: data)
+                let lunches = route.lunches ?? []
+                let limit = CPListTemplate.maximumItemCount
+                var sections: [CPListSection] = []
+                if let next = route.stops.first {
+                    let item = CPListItem(text: next.name, detailText: next.address, image: UIImage(systemName: "location.fill"))
+                    sections.append(CPListSection(items: [item], header: "Next stop", sectionIndexTitle: nil))
+                } else {
+                    sections.append(CPListSection(items: [CPListItem(text: "No saved stops today", detailText: "Plan your route on iPhone when parked")]))
+                }
+                let remaining = route.stops.dropFirst().prefix(max(0, limit - 1 - min(lunches.count, 1)))
+                if !remaining.isEmpty {
+                    let items = remaining.enumerated().map { index, stop in
+                        CPListItem(text: "\(index + 2). \(stop.name)", detailText: stop.address, image: UIImage(systemName: "mappin.circle"))
+                    }
+                    sections.append(CPListSection(items: items, header: "Upcoming stops", sectionIndexTitle: nil))
+                }
+                if let lunch = lunches.first, limit > 1 {
+                    sections.append(CPListSection(items: [CPListItem(text: lunch.name, detailText: lunch.time, image: UIImage(systemName: "fork.knife"))], header: "Lunch & Learn", sectionIndexTitle: nil))
+                }
+                self.render(sections, title: "Today’s Route · \(route.stops.count) stops")
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.showMessage("Unable to load route. Try again.")
+            }
+        }
+    }
+}
+
+private final class SameOriginRedirectBlocker: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        // Never forward the authenticated cookie to a redirect destination.
+        completionHandler(nil)
+    }
 }
