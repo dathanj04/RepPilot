@@ -44,6 +44,8 @@ export function LassoLayer({ onComplete, onCancel }: { onComplete: (polygon: Map
       onComplete(polygon);
     }}
     onPointerCancel={() => { pointer.current = null; onCancel(); }}>
-    <path d={path} fill="#19B78A" fillOpacity={0.2} stroke="#087f5b" strokeWidth={3} strokeDasharray="6 4" />
+    {/* The transparent capture surface is essential: an unpainted SVG does not receive touch/pointer events over its empty area. */}
+    <rect x="0" y="0" width="100%" height="100%" fill="transparent" pointerEvents="all" />
+    <path d={path} pointerEvents="none" fill="#19B78A" fillOpacity={0.2} stroke="#087f5b" strokeWidth={3} strokeDasharray="6 4" />
   </svg>;
 }
