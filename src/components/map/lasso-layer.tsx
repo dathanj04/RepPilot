@@ -18,15 +18,15 @@ export function LassoLayer({ onComplete, onCancel }: { onComplete: (polygon: Map
     return () => { handlers.forEach((handler,index) => { if (enabled[index]) handler.enable(); }); window.removeEventListener("keydown", escape); };
   }, [map, onCancel]);
   const local = (event: React.PointerEvent<SVGSVGElement>): [number, number] => {
-    const rect = event.currentTarget.getBoundingClientRect();
+    const rect = map.getContainer().getBoundingClientRect();
     return [event.clientX - rect.left, event.clientY - rect.top];
   };
-  return <svg aria-label="Draw around saved account dots to create a route" className="absolute inset-0 z-[1000] h-full w-full cursor-crosshair" style={{ touchAction: "none" }}
+  return <svg aria-label="Draw around saved account dots to create a route" className="absolute inset-0 z-[1000] h-full w-full cursor-crosshair" style={{ touchAction: "none", pointerEvents: "all" }}
     onPointerDown={event => {
-      if (!event.isPrimary || event.button !== 0) return;
+      if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
       event.preventDefault(); event.stopPropagation();
       pointer.current = event.pointerId;
-      event.currentTarget.setPointerCapture(event.pointerId);
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Some WebKit versions use implicit touch capture. */ }
       points.current = [local(event)]; setPath("");
     }}
     onPointerMove={event => {
@@ -39,11 +39,13 @@ export function LassoLayer({ onComplete, onCancel }: { onComplete: (polygon: Map
     onPointerUp={event => {
       if (pointer.current !== event.pointerId) return;
       pointer.current = null;
-      event.currentTarget.releasePointerCapture(event.pointerId);
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      points.current.push(local(event));
       const polygon = points.current.map(p => { const ll = map.containerPointToLatLng(p); return { lat: ll.lat, lng: ll.lng }; });
       onComplete(polygon);
     }}
     onPointerCancel={() => { pointer.current = null; onCancel(); }}>
-    <path d={path} fill="#19B78A" fillOpacity={0.2} stroke="#087f5b" strokeWidth={3} strokeDasharray="6 4" />
+    <rect width="100%" height="100%" fill="transparent" pointerEvents="all" />
+    <path pointerEvents="none" d={path} fill="#19B78A" fillOpacity={0.2} stroke="#087f5b" strokeWidth={3} strokeDasharray="6 4" />
   </svg>;
 }
