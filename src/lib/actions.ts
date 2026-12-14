@@ -3,7 +3,7 @@
 import { hash, compare } from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { fromZonedTime } from "date-fns-tz";
+import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { prisma } from "./db";
 import { clearPreviewSession, getSession } from "./session";
 import { getCurrentUser } from "./auth";
@@ -747,6 +747,44 @@ export async function reviewExceptionAction(formData: FormData) {
   revalidatePath("/manager");
   if (!result.ok) redirect(`/manager?notice=${encodeURIComponent(result.error)}`);
   redirect("/manager?notice=Exception reviewed.");
+}
+
+export async function addOfficeToTodayRouteAction(accountId: string) {
+  const user = await getCurrentUser();
+  if (user.roleKey === "PLATFORM_ADMIN") return { error: "Use your field sales account." };
+  if (typeof accountId !== "string" || !accountId || accountId.length > 128) return { error: "Choose a saved office." };
+  const now = new Date();
+  const day = formatInTimeZone(now, user.timezone, "yyyy-MM-dd");
+  const start = fromZonedTime(day + "T00:00:00", user.timezone);
+  const tomorrow = new Date(day + "T00:00:00Z");
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  const end = fromZonedTime(tomorrow.toISOString().slice(0, 10) + "T00:00:00", user.timezone);
+  try {
+    const result = await prisma.$transaction(async tx => {
+      const account = await tx.account.findFirst({ where: { id: accountId, organizationId: user.organizationId, status: "ACTIVE" }, select: { id: true } });
+      if (!account) return { error: "Only active offices in your workspace can be added." };
+      const existing = await tx.dailyRoute.findFirst({
+        where: { organizationId: user.organizationId, userId: user.id, routeDate: { gte: start, lt: end } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        include: { stops: { orderBy: { position: "asc" } } },
+      });
+      const stops = existing?.stops ?? [];
+      if (stops.some(stop => stop.accountId === accountId)) return { count: stops.length, alreadyAdded: true };
+      if (stops.length >= 12) return { error: "Today's route already has 12 stops. Remove a stop in Route Planner first." };
+      await tx.dailyRoute.create({ data: {
+        organizationId: user.organizationId, userId: user.id, routeDate: now, status: "saved",
+        summary: "Saved stop order. Recalculate for current driving estimates.",
+        ...(existing?.settings != null ? { settings: existing.settings } : {}),
+        stops: { create: [...stops.map(stop => ({ accountId: stop.accountId, reason: stop.reason })), { accountId, reason: "Added from territory map" }].map((stop, index) => ({ ...stop, position: index + 1 })) },
+      } });
+      return { count: stops.length + 1, alreadyAdded: false };
+    }, { isolationLevel: "Serializable" });
+    revalidatePath("/route");
+    revalidatePath("/today");
+    return result;
+  } catch {
+    return { error: "Could not add this office. Refresh and try again." };
+  }
 }
 
 export async function saveRouteAction(payload: { accountIds: string[]; reasons: Record<string, string>; settings?: unknown }) {
