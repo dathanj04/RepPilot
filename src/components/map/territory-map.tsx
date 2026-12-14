@@ -17,6 +17,7 @@ import type { SearchArea } from "@/lib/maps/search-area";
 import { directionsUrl, formatStraightLine, straightLineMiles } from "@/lib/domain/distance";
 import { DiscoveredOfficeForm } from "./discovered-office-form";
 import { discoveryKey } from "@/lib/maps/discovery";
+import { addOfficeToTodayRouteAction } from "@/lib/actions";
 import { searchPlacesAction } from "@/lib/maps/actions";
 
 export type MapAccount = {
@@ -125,6 +126,18 @@ export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey,
   }, []);
   const [lasso, setLasso] = useState(false);
   const [routing] = useState(false);
+  const [addingOffice, setAddingOffice] = useState(false);
+  const [addResult, setAddResult] = useState<{id: string; message: string; ok: boolean} | null>(null);
+  async function addOffice(id: string) {
+    if (addingOffice) return;
+    setAddingOffice(true);
+    setAddResult(null);
+    try {
+      const result = await addOfficeToTodayRouteAction(id);
+      setAddResult({ id, message: result.error ?? (result.alreadyAdded ? "Already on today’s route." : `Added to today’s route (${result.count} stops).`), ok: !result.error });
+    } catch { setAddResult({ id, message: "Could not add office. Please try again.", ok: false }); }
+    finally { setAddingOffice(false); }
+  }
   const [routeNote, setRouteNote] = useState("");
   const cancelLasso = useCallback(() => setLasso(false), []);
   const [followUpOnly, setFollowUpOnly] = useState(false);
@@ -372,7 +385,7 @@ export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey,
             </div>
             <button type="button" className="min-h-11 rounded-xl px-3 text-sm text-[#66758B] hover:bg-slate-100" onClick={() => setSelectedId(null)} aria-label="Close office card">Close</button>
           </div>
-          <div className="mt-3"><Link href={"/route?add="+selected.id} className="col-span-2 grid min-h-12 place-items-center rounded-xl bg-blue-600 font-semibold text-white">Add to Route</Link></div>
+          <div className="mt-3 grid gap-2"><button type="button" disabled={addingOffice} onClick={() => void addOffice(selected.id)} className="min-h-12 rounded-xl bg-blue-600 font-semibold text-white disabled:opacity-60">{addingOffice ? "Adding…" : addResult?.id === selected.id && addResult.ok ? "Added to Route" : "Add to Route"}</button>{addResult?.id === selected.id && <><p role="status" className={addResult.ok ? "text-sm text-emerald-800" : "text-sm text-red-700"}>{addResult.message}</p>{addResult.ok && <Link href="/route" className="text-center text-sm font-semibold text-[#10263E]">View today’s route</Link>}</>}</div>
           <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
             <div><dt className="text-[#66758B]">Last check-in</dt><dd>{selected.lastVisit ?? "Not yet visited"}</dd></div>
             <div><dt className="text-[#66758B]">Days since visit</dt><dd>{selected.daysSince ?? "—"}</dd></div>
