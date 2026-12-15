@@ -113,3 +113,20 @@ export function renderInvitationEmail(input: {
     }),
   };
 }
+
+export function renderFounderWelcomeEmail(name: string) {
+  const first = name.trim().split(/\s+/)[0]?.slice(0, 80) || "there";
+  const paragraphs = [
+    `Hi ${first},`,
+    "I'm Dathan Johnson, the founder of RepPilot. Thank you for signing up!",
+    "I built RepPilot because I've spent years in healthcare business development and know how challenging it can be to manage territories, plan routes, and keep up with provider relationships.",
+    "I'd love to hear what you're hoping to accomplish with RepPilot. If you need help getting started, or have an idea for how we can make the platform better, just reply to this email. I'd be happy to connect personally.",
+    "Thanks for giving RepPilot a try.",
+    "Dathan Johnson\nFounder, RepPilot\ninfo@reppilot.app\nhttps://reppilot.app",
+  ];
+  return {
+    subject: "A personal welcome from RepPilot’s founder",
+    text: paragraphs.join("\n\n"),
+    html: paragraphs.map(p => "<p>" + escapeHtml(p).replaceAll("\n", "<br/>") + "</p>").join(""),
+  };
+}
