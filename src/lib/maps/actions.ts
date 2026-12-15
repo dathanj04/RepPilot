@@ -147,14 +147,15 @@ export async function resolveRouteAddressAction(address: string) {
   if (text.length < 8 || text.length > 250) return { point: null, message: "Enter a complete street address." };
   const limit = await consumeSharedRateLimit(prisma, `maps:route-address:${user.id}`, 20, 10 * 60_000);
   if (!limit.ok) return { point: null, message: "Address lookup is temporarily paused." };
-  const result = await geocodeAddress(text);
+  const google = await geocodeAddress(text);
+  const result = google.status !== "ok" && tomtomMapsKey() ? await tomtom.geocodeAddress(text) : google;
   return result.status === "ok" ? { point: result.value, message: "" } : { point: null, message: "Address could not be located. Check the street, city, state and ZIP." };
 }
 
 export async function computeDriveAction(input: { origin: { lat: number; lng: number } | null; destination?: { lat: number; lng: number } | null; accountIds: string[]; optimize?: boolean }) {
   const user = await getCurrentUser();
   const ids = input.accountIds.filter((id, index) => input.accountIds.indexOf(id) === index);
-  if (ids.length > 12) return { configured: Boolean(googleMapsServerKey()), plan: null, warnings: [] as string[], message: "Drive calculations support up to 12 offices. Remove stops before calculating." };
+  if (ids.length > 12) return { configured: Boolean(googleMapsServerKey() || tomtomMapsKey()), plan: null, warnings: [] as string[], message: "Drive calculations support up to 12 offices. Remove stops before calculating." };
   if (ids.length === 0) return { configured: false, plan: null, warnings: [] as string[], message: "Add at least one office." };
   const [accounts, lunches] = await Promise.all([
     prisma.account.findMany({ where: { organizationId: user.organizationId, id: { in: ids } } }),
@@ -186,7 +187,7 @@ export async function computeDriveAction(input: { origin: { lat: number; lng: nu
   }));
   if (missing.length > 0) {
     return {
-      configured: Boolean(googleMapsServerKey()),
+      configured: Boolean(googleMapsServerKey() || tomtomMapsKey()),
       plan: null,
       warnings: appointmentTravelWarnings({ stops: timed, legs: null, bufferMinutes: TRAVEL_BUFFER_MINUTES }),
       message: `${missing.map((account) => account.name).join(", ")} still need coordinates. Drive time was not estimated.`,
@@ -195,9 +196,9 @@ export async function computeDriveAction(input: { origin: { lat: number; lng: nu
   const origin = validPoint(input.origin);
   const destination = validPoint(input.destination ?? null);
   if ((input.origin && !origin) || (input.destination && !destination)) return { configured: false, plan: null, warnings: [], message: "Invalid route endpoint coordinates." };
-  if (input.optimize && !origin) return { configured: Boolean(googleMapsServerKey()), plan: null, warnings: [], message: "Allow location access to optimize from your current position." };
-  if (input.optimize && lunches.length > 0) return { configured: Boolean(googleMapsServerKey()), plan: null, warnings: [], message: "A selected office has an upcoming lunch booking. Automatic reordering is disabled to protect appointments; calculate the route in your chosen order instead." };
-  if (input.optimize && ids.length < (destination ? 2 : 3)) return { configured: Boolean(googleMapsServerKey()), plan: null, warnings: [], message: "Add at least two offices with a separate destination, or three with the final office fixed." };
+  if (input.optimize && !origin) return { configured: Boolean(googleMapsServerKey() || tomtomMapsKey()), plan: null, warnings: [], message: "Allow location access to optimize from your current position." };
+  if (input.optimize && lunches.length > 0) return { configured: Boolean(googleMapsServerKey() || tomtomMapsKey()), plan: null, warnings: [], message: "A selected office has an upcoming lunch booking. Automatic reordering is disabled to protect appointments; calculate the route in your chosen order instead." };
+  if (input.optimize && ids.length < (destination ? 2 : 3)) return { configured: Boolean(googleMapsServerKey() || tomtomMapsKey()), plan: null, warnings: [], message: "Add at least two offices with a separate destination, or three with the final office fixed." };
   const points = [
     ...(origin ? [origin] : []),
     ...ordered.flatMap((account) => {
@@ -208,31 +209,36 @@ export async function computeDriveAction(input: { origin: { lat: number; lng: nu
   ];
   if (points.length < 2) {
     return {
-      configured: Boolean(googleMapsServerKey()),
+      configured: Boolean(googleMapsServerKey() || tomtomMapsKey()),
       plan: null,
       warnings: [],
       message: "Share your location or add a second office before asking for drive time.",
     };
   }
-  if (!googleMapsServerKey()) {
+  if (!googleMapsServerKey() && !tomtomMapsKey()) {
     return {
       configured: false,
       plan: null,
       warnings: appointmentTravelWarnings({ stops: timed, legs: null, bufferMinutes: TRAVEL_BUFFER_MINUTES }),
-      message: "Google Routes is not configured. No drive time is shown.",
+      message: "No routing provider is configured. No drive time is shown.",
     };
   }
   const limit = await consumeSharedRateLimit(prisma, `maps:routes:${user.id}`, 30, 10 * 60_000);
   if (!limit.ok) {
     return { configured: true, plan: null, warnings: [], message: "Drive-time checks are paused for a few minutes." };
   }
-  const result = await computeDrive(points, fetch, Boolean(input.optimize));
+  let result = await computeDrive(points, fetch, Boolean(input.optimize));
+  let provider = "Google";
+  if (result.status !== "ok" && tomtomMapsKey() && !input.optimize) {
+    result = await tomtom.computeDrive(points);
+    provider = "TomTom";
+  }
   await recordMapsCall({
     organizationId: user.organizationId,
     actorId: user.id,
     action: "maps.routes",
     status: result.status,
-  });
+  }).catch(() => { /* Audit logging must not hide a completed route calculation. */ });
   if (result.status !== "ok") {
     return {
       configured: true,
@@ -262,7 +268,7 @@ export async function computeDriveAction(input: { origin: { lat: number; lng: nu
   return {
     configured: true,
     plan: {
-      source: "google_routes" as const,
+      source: result.value.source,
       durationSeconds: result.value.durationSeconds,
       distanceMeters: result.value.distanceMeters,
       trafficApplied: result.value.trafficApplied,
@@ -273,7 +279,7 @@ export async function computeDriveAction(input: { origin: { lat: number; lng: nu
     },
     warnings: appointmentTravelWarnings({ stops: timed, legs: betweenStops, bufferMinutes: TRAVEL_BUFFER_MINUTES }),
     message: input.optimize ? "Google optimized office stops for road travel while preserving the selected destination." : result.value.trafficApplied
-      ? "Drive time is from Google Routes and includes current traffic."
-      : "Drive time is from Google Routes. Traffic did not change the no-traffic duration.",
+      ? `Drive time is from ${provider} and includes current traffic.`
+      : `Drive time is from ${provider}. No traffic delay was reported.`,
   };
 }
