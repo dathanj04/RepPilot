@@ -99,20 +99,24 @@ export function RoutePlanner({
   }
 
   function save() {
+    setMessage("Saving route…");
     start(async () => {
+      try {
       const result = await saveRouteAction({
         accountIds: stops.map((stop) => stop.accountId),
         reasons: Object.fromEntries(stops.map((stop) => [stop.accountId, stop.reasons.join(". ")])),
         settings: { workStart, workEnd, defaultMinutes, visitMinutes, startMode, finishMode, startAddress, finishAddress },
       });
-      setMessage("error" in result ? result.error ?? "The route was not saved." : "Route saved.");
+      setMessage("error" in result ? result.error ?? "The route was not saved." : "Route saved successfully.");
+      } catch { setMessage("Could not save route. Reopen RepPilot and try again."); }
     });
   }
 
   function checkDrive(optimize = false) {
     clearDrive();
-    setMessage("");
+    setMessage("Calculating driving route…");
     start(async () => {
+      try {
       const startLookup = startMode === "address" ? await resolveRouteAddressAction(startAddress) : null;
       if (startLookup && !startLookup.point) { setMessage(startLookup.message); return; }
       const origin = startMode === "current" ? await currentLocation() : startLookup?.point ?? null;
@@ -137,6 +141,8 @@ export function RoutePlanner({
       setWarnings(result.warnings);
       setMessage(result.message);
       setDrive(result.plan);
+      if (result.plan) setMobileView("map");
+      } catch { setMessage("Route calculation failed. Check your connection and try again."); }
     });
   }
 
@@ -163,6 +169,7 @@ export function RoutePlanner({
           const accountId = String(data.get("accountId") || "");
           const office = offices.find((item) => item.id === accountId);
           if (!office || stops.some((stop) => stop.accountId === office.id)) return;
+          if (stops.length >= 12) { setMessage("A route supports up to 12 stops."); return; }
           clearDrive();
           setStops((current) => [...current, { accountId: office.id, name: office.name, reasons: ["Added manually"], straightLineMiles: null, lat: office.lat, lng: office.lng }]);
           event.currentTarget.reset();
@@ -197,7 +204,7 @@ export function RoutePlanner({
         {schedule && schedule.overrun > 0 && <p role="alert" className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">Route exceeds working hours by {schedule.overrun} minutes.</p>}
       </details>
       {note ? <p className="text-sm text-[#66758B]">{note}</p> : null}
-      {message ? <p className="rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-slate-200">{message}</p> : null}
+      {message ? <p role="status" className="rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-slate-200">{message}</p> : null}
       {warnings.map((warning) => (
         <p key={warning} className="rounded-xl bg-[#FFF6E8] px-3 py-2 text-sm text-[#10263E] ring-1 ring-[#F3B544]">{warning}</p>
       ))}
@@ -256,12 +263,13 @@ export function RoutePlanner({
       </div>
       {stops.length > 0 ? (
         <div className="sticky bottom-0 z-10 grid gap-2 rounded-2xl border border-slate-200 bg-white/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg backdrop-blur sm:grid-cols-2 xl:static xl:shadow-none">
+          {message && <p role="status" className="text-sm font-medium text-[#10263E] sm:col-span-2">{message}</p>}
           <button className="h-12 rounded-xl bg-[#783BE8] text-sm font-semibold text-white disabled:opacity-50" type="button" disabled={pending || startMode === "first" || stops.length < (finishMode === "last" ? 3 : 2)} onClick={() => checkDrive(true)}>
             Optimize Route
           </button>
           <p className="text-xs text-slate-500 sm:col-span-2">Optimization requires a current or custom starting location and at least two offices with a separate finish, or three with the last practice fixed. Upcoming lunch bookings retain their order.</p>
           <button className="h-12 rounded-xl bg-white text-sm font-medium ring-1 ring-slate-200" type="button" disabled={pending} onClick={() => checkDrive()}>
-            Calculate Driving Route
+            {pending ? "Working…" : "Calculate Driving Route"}
           </button>
           {navigation && drive && locatedCount === stops.length ? (
             <a className="grid h-12 place-items-center rounded-xl bg-[#10263E] text-sm font-medium text-white" href={navigation} target="_blank" rel="noreferrer">
@@ -271,7 +279,7 @@ export function RoutePlanner({
             <p className="grid h-12 place-items-center rounded-xl bg-slate-100 px-3 text-center text-xs text-[#66758B]">Calculate the driving route before opening navigation.</p>
           )}
           <button className="h-12 rounded-xl bg-[#19B78A] font-semibold text-[#06281f]" type="button" disabled={pending} onClick={save}>
-            Save Route
+            {pending ? "Working…" : "Save Route"}
           </button>
           <button type="button" disabled={pending} className="h-12 rounded-xl bg-white text-sm font-medium ring-1 ring-slate-200" onClick={() => { clearDrive(); setStops([]); setNote(""); setMessage(""); }}>Clear Route</button>
         </div>
@@ -353,9 +361,10 @@ function currentLocation() {
       resolve(null);
       return;
     }
+    const deadline = window.setTimeout(() => resolve(null), 6000);
     navigator.geolocation.getCurrentPosition(
-      (position) => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
-      () => resolve(null),
+      (position) => { window.clearTimeout(deadline); resolve({ lat: position.coords.latitude, lng: position.coords.longitude }); },
+      () => { window.clearTimeout(deadline); resolve(null); },
       { enableHighAccuracy: false, timeout: 4000 },
     );
   });
