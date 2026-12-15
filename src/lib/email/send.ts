@@ -43,7 +43,8 @@ export async function deliverEmail(email: OutboundEmail) {
           "Idempotency-Key": email.idempotencyKey,
         },
         body: JSON.stringify({
-          from: process.env.EMAIL_FROM || "RepPilot <notifications@example.com>",
+          from: email.from || process.env.EMAIL_FROM || "RepPilot <notifications@example.com>",
+          ...(email.replyTo ? { reply_to: email.replyTo } : {}),
           to: [email.to],
           subject: email.subject,
           html: email.html,
