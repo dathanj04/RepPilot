@@ -17,6 +17,7 @@ import type { SearchArea } from "@/lib/maps/search-area";
 import { directionsUrl, formatStraightLine, straightLineMiles } from "@/lib/domain/distance";
 import { DiscoveredOfficeForm } from "./discovered-office-form";
 import { discoveryKey } from "@/lib/maps/discovery";
+import { addOfficeToTodayRouteAction } from "@/lib/actions";
 import { searchPlacesAction } from "@/lib/maps/actions";
 
 export type MapAccount = {
@@ -125,6 +126,18 @@ export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey,
   }, []);
   const [lasso, setLasso] = useState(false);
   const [routing] = useState(false);
+  const [addingOffice, setAddingOffice] = useState(false);
+  const [addResult, setAddResult] = useState<{id: string; message: string; ok: boolean} | null>(null);
+  async function addOffice(id: string) {
+    if (addingOffice) return;
+    setAddingOffice(true);
+    setAddResult(null);
+    try {
+      const result = await addOfficeToTodayRouteAction(id);
+      setAddResult({ id, message: result.error ?? (result.alreadyAdded ? "Already on today’s route." : `Added to today’s route (${result.count} stops).`), ok: !result.error });
+    } catch { setAddResult({ id, message: "Could not add office. Please try again.", ok: false }); }
+    finally { setAddingOffice(false); }
+  }
   const [routeNote, setRouteNote] = useState("");
   const cancelLasso = useCallback(() => setLasso(false), []);
   const [followUpOnly, setFollowUpOnly] = useState(false);
@@ -313,7 +326,7 @@ export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey,
         {!accountsMinimized ? list : null}
       </aside>
       <div className="territory-map-canvas relative min-w-0 flex-1 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
-      <div className="territory-map-search absolute inset-x-3 top-3 z-20 max-h-[40%] overflow-y-auto space-y-2 md:hidden">
+      <div className={`${lasso ? "hidden" : ""} territory-map-search absolute inset-x-3 top-3 z-20 max-h-[40%] overflow-y-auto space-y-2 md:hidden`}>
         <div className="flex flex-wrap items-center justify-between gap-1 rounded-xl bg-white/95 p-1 shadow-md">
           <button type="button" aria-expanded={officeSearchOpen} aria-controls="mobile-office-search" className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-[#10263E] hover:bg-slate-50" onClick={() => setOfficeSearchOpen(value => !value)}><Search className="size-4 shrink-0" aria-hidden="true" />Find an Office</button>
           <div className="flex gap-1" role="group" aria-label="Territory view"><button type="button" aria-pressed={mode==="map"} className={"min-h-11 rounded-lg px-3 text-sm font-semibold "+(mode==="map"?"bg-[#10263E] text-white":"")} onClick={()=>{setMode("map");setAccountsMinimized(true);}}>Map</button><button type="button" aria-pressed={mode==="list"} className={"min-h-11 rounded-lg px-3 text-sm font-semibold "+(mode==="list"?"bg-[#10263E] text-white":"")} onClick={()=>{setMode("list");setAccountsMinimized(false);}}>List</button></div>
@@ -327,7 +340,7 @@ export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey,
           <ul className="max-h-40 overflow-y-auto space-y-2 p-2" aria-label="Mobile office results">{discovered.map(place => <li key={discoveryKey(place)} className="rounded-lg border border-slate-200 p-2 text-sm"><p className="font-medium">{place.name}</p><p className="text-xs text-slate-500">{place.street}, {place.city}</p><DiscoveredOfficeForm place={place} query={discoveryQuery} savedId={savedDiscoveries[discoveryKey(place)]} onSaved={markSaved} /></li>)}</ul>
         </details> : null}
       </div>
-      {!accountsMinimized ? <section aria-label="Saved accounts" className="absolute left-3 right-3 top-32 bottom-24 z-30 flex min-h-0 flex-col overflow-hidden rounded-2xl bg-white shadow-xl ring-1 ring-slate-200 md:hidden">
+      {!accountsMinimized && !lasso ? <section aria-label="Saved accounts" className="absolute left-3 right-3 top-32 bottom-24 z-30 flex min-h-0 flex-col overflow-hidden rounded-2xl bg-white shadow-xl ring-1 ring-slate-200 md:hidden">
         <button type="button" className="min-h-11 shrink-0 border-b px-4 text-right text-sm font-semibold" onClick={() => setAccountsMinimized(true)}>Close saved accounts</button>
         <div className="min-h-0 flex-1 overflow-hidden">{list}</div>
       </section> : null}
@@ -343,10 +356,10 @@ export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey,
         <button type="button" aria-pressed={countiesShown} aria-label="Toggle county outlines" title="County outlines" className={`grid size-11 shrink-0 place-items-center rounded-xl shadow-md ring-1 ring-slate-200 transition-colors ${countiesShown ? "bg-violet-700 text-white" : "bg-white text-[#10263E]"}`} onClick={() => { setCountiesShown(value => !value); setCountyError(false); setMode("map"); }}><MapOutline className="size-5" aria-hidden="true" /></button>
         {countiesShown && countyError ? <p role="status" className="max-w-[240px] rounded-xl bg-white p-3 text-xs shadow-sm">Some Census county outlines could not load. Toggle off and on to retry.</p> : null}
         </div>
-        <button type="button" disabled={routing} aria-pressed={lasso} aria-label={routing ? "Creating route" : lasso ? "Cancel lasso route" : "Lasso route"} title={lasso ? "Cancel lasso route" : "Draw a lasso route"} className={`grid size-11 shrink-0 place-items-center rounded-xl shadow-md ring-1 transition-colors disabled:opacity-60 ${lasso ? "bg-[#19B78A] text-[#06281f] ring-[#19B78A]" : "bg-[#10263E] text-white ring-[#10263E]"}`} onClick={() => { setMode("map"); setLasso(!lasso); setRouteNote(""); }}>
+        <button type="button" disabled={routing} aria-pressed={lasso} aria-label={routing ? "Creating route" : lasso ? "Cancel lasso route" : "Lasso route"} title={lasso ? "Cancel lasso route" : "Draw a lasso route"} className={`grid size-11 shrink-0 place-items-center rounded-xl shadow-md ring-1 transition-colors disabled:opacity-60 ${lasso ? "bg-[#19B78A] text-[#06281f] ring-[#19B78A]" : "bg-[#10263E] text-white ring-[#10263E]"}`} onClick={() => { setMode("map"); setSelectedId(null); setAccountsMinimized(true); setOfficeSearchOpen(false); setLasso(!lasso); setRouteNote(""); }}>
           {routing ? <LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Lasso className="size-5" aria-hidden="true" />}
         </button>
-        {lasso ? <p role="status" className="max-w-[240px] rounded-xl bg-white p-3 text-xs shadow-sm">Draw around 2–12 saved account dots to add them to Route Planner and optimize there.</p> : null}
+        {lasso ? <p role="status" className="max-w-[240px] rounded-xl bg-white p-3 text-xs shadow-sm">Draw around 1–12 saved account dots to add them to Route Planner and optimize there.</p> : null}
         {routeNote ? <p role="status" className="max-w-[240px] rounded-xl bg-white p-3 text-xs shadow-sm">{routeNote}</p> : null}
         <button type="button" className="grid size-11 shrink-0 place-items-center rounded-xl bg-white text-[#10263E] shadow-md ring-1 ring-slate-200 disabled:opacity-60" aria-label={locating ? "Finding location" : "My location"} title="My location" aria-busy={locating} disabled={locating} onClick={locate}>
           {locating ? <LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <LocateFixed className="size-5" aria-hidden="true" />}
@@ -361,7 +374,7 @@ export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey,
         {missingLocation ? ` · ${missingLocation} offices have no coordinates` : ""}
       </p>
 
-      {selected ? (
+      {selected && !lasso ? (
         <div className="absolute inset-x-0 bottom-0 z-50 max-h-[42dvh] overflow-y-auto rounded-t-3xl bg-white p-4 pb-6 shadow-2xl ring-1 ring-slate-200 md:inset-x-auto md:right-4 md:bottom-4 md:max-h-[80dvh] md:w-[22rem] md:rounded-3xl">
           <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-200" />
           <div className="flex items-start justify-between gap-3">
@@ -372,7 +385,7 @@ export function TerritoryMap({ accounts, boundary, googleMapsKey, tomtomMapsKey,
             </div>
             <button type="button" className="min-h-11 rounded-xl px-3 text-sm text-[#66758B] hover:bg-slate-100" onClick={() => setSelectedId(null)} aria-label="Close office card">Close</button>
           </div>
-          <div className="mt-3"><Link href={"/route?add="+selected.id} className="col-span-2 grid min-h-12 place-items-center rounded-xl bg-blue-600 font-semibold text-white">Add to Route</Link></div>
+          <div className="mt-3 grid gap-2"><button type="button" disabled={addingOffice} onClick={() => void addOffice(selected.id)} className="min-h-12 rounded-xl bg-blue-600 font-semibold text-white disabled:opacity-60">{addingOffice ? "Adding…" : addResult?.id === selected.id && addResult.ok ? "Added to Route" : "Add to Route"}</button>{addResult?.id === selected.id && <><p role="status" className={addResult.ok ? "text-sm text-emerald-800" : "text-sm text-red-700"}>{addResult.message}</p>{addResult.ok && <Link href="/route" className="text-center text-sm font-semibold text-[#10263E]">View today’s route</Link>}</>}</div>
           <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
             <div><dt className="text-[#66758B]">Last check-in</dt><dd>{selected.lastVisit ?? "Not yet visited"}</dd></div>
             <div><dt className="text-[#66758B]">Days since visit</dt><dd>{selected.daysSince ?? "—"}</dd></div>

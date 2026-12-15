@@ -1,3 +1,4 @@
+import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { connection } from "next/server";
 import { requireAppUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -28,6 +29,10 @@ export default async function RoutePage({ searchParams }: { searchParams: Promis
     }),
   ]);
 
+  const day = formatInTimeZone(new Date(), user.timezone, "yyyy-MM-dd");
+  const start = fromZonedTime(day + "T00:00:00", user.timezone);
+  const today = routes.find(route => route.routeDate >= start && formatInTimeZone(route.routeDate, user.timezone, "yyyy-MM-dd") === day);
+  const initialIds = [...new Set([...(today?.stops.map(stop => stop.accountId) ?? []), ...requestedIds])].filter(id => offices.some(office => office.id === id)).slice(0, 12);
   return (
     <PageFrame
       title="Routes"
@@ -38,8 +43,8 @@ export default async function RoutePage({ searchParams }: { searchParams: Promis
       }
     >
       <RoutePlanner
-        key={requestedIds.join(",")}
-        initialAccountIds={requestedIds.filter(id => offices.some(office => office.id === id))}
+        key={initialIds.join(",")}
+        initialAccountIds={initialIds}
         googleMapsKey={googleMapsBrowserKey()}
         offices={offices.map((office) => ({ id: office.id, name: office.name, lat: office.latitude, lng: office.longitude, address: [office.street, office.city, office.state, office.zip].filter(Boolean).join(", ") }))}
         savedRoutes={routes.map(route => ({ id: route.id, createdAt: route.createdAt.toISOString(), summary: route.summary, settings: parseRouteSettings(route.settings), stops: route.stops.map(stop => ({ accountId: stop.accountId, name: stop.account.name, reason: stop.reason })) }))}
