@@ -79,6 +79,7 @@ class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 @available(iOS 16.0, *)
 class RepPilotCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
+    private weak var carPlayScene: CPTemplateApplicationScene?
     private var controller: CPInterfaceController?
     private var task: Task<Void, Never>?
     private struct RouteResponse: Decodable {
@@ -89,6 +90,7 @@ class RepPilotCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
     }
 
     func templateApplicationScene(_ scene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController) {
+        carPlayScene = scene
         controller = interfaceController
         showMessage("Loading today's route")
         refresh()
@@ -98,6 +100,7 @@ class RepPilotCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
         task?.cancel()
         task = nil
         controller = nil
+        carPlayScene = nil
     }
 
     private func showMessage(_ message: String) {
@@ -108,6 +111,38 @@ class RepPilotCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
         let template = CPListTemplate(title: title, sections: Array(sections.prefix(CPListTemplate.maximumSectionCount)))
         template.trailingNavigationBarButtons = [CPBarButton(title: "Refresh") { [weak self] _ in self?.refresh() }]
         controller?.setRootTemplate(template, animated: false, completion: nil)
+    }
+
+    private func navigationItem(_ stop: RouteResponse.Stop, title: String) -> CPListItem {
+        let item = CPListItem(text: title, detailText: stop.address, image: UIImage(systemName: "location.fill"))
+        item.handler = { [weak self] _, completion in
+            guard let self, let scene = self.carPlayScene else { completion(); return }
+            let address = stop.address.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !address.isEmpty else { completion(); return }
+            var components = URLComponents()
+            components.scheme = "maps"
+            components.host = ""
+            components.queryItems = [
+                URLQueryItem(name: "daddr", value: address),
+                URLQueryItem(name: "dirflg", value: "d")
+            ]
+            guard let url = components.url else { completion(); return }
+            scene.open(url, options: nil) { [weak self] success in
+                completion()
+                if !success {
+                    DispatchQueue.main.async {
+                        guard let controller = self?.controller else { return }
+                        let alert = CPAlertTemplate(titleVariants: ["Unable to open navigation"], actions: [
+                            CPAlertAction(title: "OK", style: .default) { _ in
+                                controller.dismissTemplate(animated: true, completion: nil)
+                            }
+                        ])
+                        controller.presentTemplate(alert, animated: true, completion: nil)
+                    }
+                }
+            }
+        }
+        return item
     }
 
     private func refresh() {
@@ -148,7 +183,7 @@ class RepPilotCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
                 let limit = CPListTemplate.maximumItemCount
                 var sections: [CPListSection] = []
                 if let next = route.stops.first {
-                    let item = CPListItem(text: next.name, detailText: next.address, image: UIImage(systemName: "location.fill"))
+                    let item = self.navigationItem(next, title: next.name)
                     sections.append(CPListSection(items: [item], header: "Next stop", sectionIndexTitle: nil))
                 } else {
                     sections.append(CPListSection(items: [CPListItem(text: "No saved stops today", detailText: "Plan your route on iPhone when parked")]))
@@ -156,7 +191,7 @@ class RepPilotCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
                 let remaining = route.stops.dropFirst().prefix(max(0, limit - 1 - min(lunches.count, 1)))
                 if !remaining.isEmpty {
                     let items = remaining.enumerated().map { index, stop in
-                        CPListItem(text: "\(index + 2). \(stop.name)", detailText: stop.address, image: UIImage(systemName: "mappin.circle"))
+                        self.navigationItem(stop, title: "\(index + 2). \(stop.name)")
                     }
                     sections.append(CPListSection(items: items, header: "Upcoming stops", sectionIndexTitle: nil))
                 }
