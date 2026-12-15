@@ -130,3 +130,16 @@ export function renderFounderWelcomeEmail(name: string) {
     html: paragraphs.map(p => "<p>" + escapeHtml(p).replaceAll("\n", "<br/>") + "</p>").join(""),
   };
 }
+
+export function renderFounderFollowupEmail(name: string, day: 3 | 7 | 12 | 14, outcome?: "paid" | "expired") {
+  const first = name.trim().split(/\s+/)[0]?.slice(0, 80) || "there";
+  const messages = {
+    3: { subject: "How’s RepPilot working for you so far?", body: "I wanted to check in and see how your experience with RepPilot is going.\n\nIf you haven't already, try adding or importing your referral accounts, building your first driving route, and documenting your next office visit.\n\nIs there anything preventing you from getting started? Just reply to this email. I'd be happy to personally walk you through the platform." },
+    7: { subject: "Are you getting the most out of RepPilot?", body: "RepPilot brings territory mapping, route optimization, provider relationship management, office check-ins, and follow-up tracking into one platform.\n\nI'd love to know which features you've found most valuable and what else you'd like to see. If you're interested in a personal 15-minute walkthrough, reply to this email and we'll find a time." },
+    12: { subject: "Before your RepPilot trial ends…", body: "Your RepPilot trial is approaching its end, and I wanted to personally reach out before you make a decision about continuing.\n\nHas RepPilot helped simplify your workday? Is there anything missing that would make it more valuable to you?\n\nIf you have any questions or would like a personal walkthrough, simply reply." },
+    14: outcome === "paid" ? { subject: "Thank you for becoming a RepPilot customer!", body: "I wanted to personally thank you for becoming a RepPilot customer. Your support means a great deal to me as a founder.\n\nPlease don't hesitate to reach out if you need assistance, have feature requests, or want to share feedback." } : { subject: "Thank you for giving RepPilot a try", body: "Thank you for taking the time to experience RepPilot. If you decided not to continue, I'd genuinely appreciate knowing why. Was it pricing, missing functionality, ease of use, or simply not the right time?\n\nYour feedback helps shape what we build next." },
+  };
+  const message = messages[day];
+  const text = `Hi ${first},\n\n${message.body}\n\nDathan Johnson\nFounder | RepPilot\ninfo@reppilot.app\n\nManage email preferences in your RepPilot account.`;
+  return { subject: message.subject, text, html: text.split("\n\n").map(p => "<p>" + escapeHtml(p).replaceAll("\n", "<br/>") + "</p>").join("") };
+}
