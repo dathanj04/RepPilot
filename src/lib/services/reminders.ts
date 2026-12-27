@@ -1,5 +1,6 @@
 import type { Db } from "../db";
-import { reminderAction, type ReminderKind } from "../domain/reminders";
+import { computeReminderInstants, reminderAction, type ReminderKind } from "../domain/reminders";
+import { reminderWindowExpired } from "../domain/reminder-scheduler";
 import { logEvent } from "../logger";
 import { issueConfirmationLink } from "./lunches";
 
@@ -61,22 +62,28 @@ export async function processDueReminders(
       continue;
     }
 
-    const booking = reminder.booking;
-    const action = reminderAction({
-      kind: reminder.kind as ReminderKind,
-      bookingStatus: booking.status,
-      confirmedAt: booking.confirmedAt,
-    });
-    if (action === "skip") {
-      await db.lunchReminder.update({
-        where: { id: reminder.id },
-        data: { status: "SKIPPED", sentAt: now },
-      });
-      results.push({ id: reminder.id, status: "skipped" });
-      continue;
-    }
-
     try {
+      const booking = reminder.booking;
+      const action = reminderAction({
+        kind: reminder.kind as ReminderKind,
+        bookingStatus: booking.status,
+        confirmedAt: booking.confirmedAt,
+      });
+      const expired = booking.slotStartsAt <= now || (action !== "skip" && reminderWindowExpired(
+        reminder.kind as ReminderKind,
+        now,
+        booking.slotStartsAt,
+        computeReminderInstants(booking.slotStartsAt, booking.timezone),
+      ));
+      if (action === "skip" || expired) {
+        await db.lunchReminder.update({
+          where: { id: reminder.id },
+          data: { status: "SKIPPED", sentAt: now },
+        });
+        results.push({ id: reminder.id, status: expired ? "skipped_expired" : "skipped" });
+        continue;
+      }
+
       let confirmUrl: string | undefined;
       if (reminder.kind === "FORTY_EIGHT_HOUR" || reminder.kind === "TWENTY_FOUR_HOUR" || reminder.kind === "DELIVERY_DAY") {
         const token = await issueConfirmationLink(db, booking.id, now);
