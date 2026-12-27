@@ -224,8 +224,8 @@ describe("workflow persistence", () => {
       },
     });
     const sent: string[] = [];
-    const run = () =>
-      processDueReminders(prisma, now, {
+    const run = (runAt = new Date("2026-10-07T17:01:00.000Z")) =>
+      processDueReminders(prisma, runAt, {
         appUrl: "http://127.0.0.1:43123",
         render: renderReminderEmail,
         send: async (email) => {
@@ -237,6 +237,35 @@ describe("workflow persistence", () => {
     expect(sent).toEqual([`reminder:${booking.id}:SEVEN_DAY:test`]);
     const reminder = await prisma.lunchReminder.findFirstOrThrow({ where: { bookingId: booking.id } });
     expect(reminder.status).toBe("SENT");
+
+    // Missed 48-hour reminder is no longer appropriate once the 24-hour stage is due.
+    const stale = await prisma.lunchReminder.create({
+      data: {
+        organizationId: orgA.id,
+        bookingId: booking.id,
+        kind: "FORTY_EIGHT_HOUR",
+        scheduledFor: new Date("2026-10-12T17:00:00.000Z"),
+        status: "SCHEDULED",
+        idempotencyKey: `reminder:${booking.id}:FORTY_EIGHT_HOUR:test`,
+      },
+    });
+    const staleResult = await run(new Date("2026-10-13T18:00:00.000Z"));
+    expect(staleResult).toContainEqual({ id: stale.id, status: "skipped_expired" });
+    expect((await prisma.lunchReminder.findUniqueOrThrow({ where: { id: stale.id } })).status).toBe("SKIPPED");
+
+    const expired = await prisma.lunchReminder.create({
+      data: {
+        organizationId: orgA.id,
+        bookingId: booking.id,
+        kind: "DELIVERY_DAY",
+        scheduledFor: new Date("2026-10-14T13:00:00.000Z"),
+        status: "SCHEDULED",
+        idempotencyKey: `reminder:${booking.id}:DELIVERY_DAY:test`,
+      },
+    });
+    const expiredResult = await run(new Date("2026-10-14T17:01:00.000Z"));
+    expect(expiredResult).toContainEqual({ id: expired.id, status: "skipped_expired" });
+    expect(sent).toEqual([`reminder:${booking.id}:SEVEN_DAY:test`]);
 
     await prisma.mealPolicy.create({
       data: {
