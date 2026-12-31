@@ -8,6 +8,8 @@ export type OutboundEmail = {
   organizationId: string;
   to: string | null;
   subject: string;
+  from?: string;
+  replyTo?: string;
   html: string;
   text: string;
   idempotencyKey: string;

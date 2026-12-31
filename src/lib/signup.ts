@@ -1,3 +1,7 @@
+import { after } from "next/server";
+import { deliverEmail } from "./email/send";
+import { renderFounderWelcomeEmail } from "./email/templates";
+import { reportOperationalAlert } from "./monitoring";
 import { hash } from "bcryptjs";
 import { prisma } from "./db";
 import { clearPreviewSession, getSession } from "./session";
@@ -84,5 +88,14 @@ export async function createOrganizationAccount(input: {
   session.credentialVersion = credentialVersion(passwordHash);
   await session.save();
   await clearPreviewSession();
+  if (process.env.VERCEL_ENV === "production" && !email.endsWith("@mailbox.bhivecode.com")) {
+    after(async () => {
+      try {
+        await deliverEmail({ ...renderFounderWelcomeEmail(name), organizationId: created.organizationId, userId: created.userId, to: email, from: "Dathan Johnson <info@reppilot.app>", replyTo: "info@reppilot.app", idempotencyKey: `founder-welcome-${created.userId}` });
+      } catch {
+        await reportOperationalAlert("email.failed", "Founder welcome delivery failed", { organizationId: created.organizationId, idempotencyKey: `founder-welcome-${created.userId}` });
+      }
+    });
+  }
   return { organizationId: created.organizationId };
 }
